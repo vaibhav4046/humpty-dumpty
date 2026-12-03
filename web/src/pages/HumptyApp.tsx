@@ -3,7 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import type { CandidateProfile, ChatMessage } from '../../../shared/types';
 import { api } from '../api';
 import { AgentChatPanel } from '../components/AgentChatPanel';
+import { BrainNote } from '../components/BrainNote';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
+import { CvImport } from './humpty/CvImport';
 import { Explore } from './humpty/Explore';
 import { Home } from './humpty/Home';
 import { IntrosTab, MockTab, ProfileCard, SalaryTab, TrackerTab } from './humpty/tabs';
@@ -47,6 +49,7 @@ export function HumptyApp() {
       {tab === 'chat' && (
         <div className="grid-2">
           <PixelPanel title="Humpty" tone="glass">
+            <BrainNote />
             <AgentChatPanel
               who="humpty" path="/api/humpty/chat" initial={init.messages}
               placeholder="Type, or press Talk to speak"
@@ -54,9 +57,12 @@ export function HumptyApp() {
               onReplyDone={bump}
             />
           </PixelPanel>
-          <PixelPanel title="Your profile" tone="cream">
-            <ProfileCard profile={profile} networkOptIn={network} onNetwork={toggleNetwork} />
-          </PixelPanel>
+          <div className="stack">
+            <PixelPanel title="Your profile" tone="cream">
+              <ProfileCard profile={profile} networkOptIn={network} onNetwork={toggleNetwork} />
+            </PixelPanel>
+            <CvImport onApplied={(p) => { setProfile(p); bump(); }} />
+          </div>
         </div>
       )}
       {tab === 'tracker' && <PixelPanel title="Tracker" tone="glass"><TrackerTab refreshKey={tick} /></PixelPanel>}

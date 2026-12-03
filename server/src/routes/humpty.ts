@@ -5,6 +5,7 @@ import { requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { ensureGreeting, humptyTurn } from '../brain/agents.ts';
 import { completeness, mergeProfile } from '../brain/profile.ts';
+import { parseCv } from '../cv.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
 import { embed } from '../embed.ts';
@@ -56,6 +57,18 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     final.completeness = completeness(final);
     repo.saveProfile(db, u.id, final);
     return c.json({ profile: final });
+  });
+
+  // Paste a CV: preview what would be read, then apply. The text is parsed and dropped, never stored.
+  r.post('/cv', async (c) => {
+    const { text, apply } = await body(c, z.object({ text: z.string().min(80, 'Paste more of your CV (at least a few lines).').max(30000), apply: z.boolean().default(false) }));
+    const result = parseCv(text);
+    if (!result.found.length) throw new HttpError(400,'Could not find a job title, skills or dates in that text. Paste the experience and skills sections.');
+    if (!apply) return c.json({ found: result.found, applied: false });
+    const u = c.get('user');
+    const merged = mergeProfile(repo.getOrCreateCandidate(db, u).profile, result.patch);
+    repo.saveProfile(db, u.id, merged);
+    return c.json({ found: result.found, applied: true, profile: merged });
   });
 
   r.post('/network', async (c) => {

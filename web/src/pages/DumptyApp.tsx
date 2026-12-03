@@ -4,6 +4,7 @@ import type { ChatMessage, HiringBrief } from '../../../shared/types';
 import { api } from '../api';
 import type { DumptyHome, RoleWithMeta } from '../api';
 import { AgentChatPanel } from '../components/AgentChatPanel';
+import { BrainNote } from '../components/BrainNote';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
@@ -131,6 +132,7 @@ function RoleWorkspace({ roleId, onBack }: { roleId: string; onBack(): void }) {
       {tab === 'brief' && (
         <div className="grid-2">
           <PixelPanel title="Dumpty" tone="glass">
+            <BrainNote />
             <AgentChatPanel
               who="dumpty" path="/api/dumpty/chat" extra={{ roleId }} initial={data.messages}
               placeholder="Describe who you need, or say 'make Postgres a nice-to-have'"

@@ -116,6 +116,7 @@ export const api = {
     history: () => get<{ messages: ChatMessage[]; profile: CandidateProfile; networkOptIn: boolean }>('/api/humpty/history'),
     profile: () => get<{ profile: CandidateProfile; networkOptIn: boolean }>('/api/humpty/profile'),
     saveProfile: (b: Partial<CandidateProfile>) => put<{ profile: CandidateProfile }>('/api/humpty/profile', b),
+    cv: (text: string, apply: boolean) => post<{ found: Array<{ field: string; value: string }>; applied: boolean; profile?: CandidateProfile }>('/api/humpty/cv', { text, apply }),
     setNetwork: (optIn: boolean) => post<{ networkOptIn: boolean }>('/api/humpty/network', { optIn }),
     matches: () => get<{ matches: Array<JobMatch & { tracked: boolean }>; ready: boolean }>('/api/humpty/matches'),
     vote: (jobId: string, vote: 1 | -1 | 0) => post<{ ok: true }>(`/api/humpty/jobs/${jobId}/vote`, { vote }),
