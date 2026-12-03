@@ -1,0 +1,75 @@
+/* Dev harness layout only. The kit itself lives in src/pixel. */
+.pg {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 24px 80px;
+}
+.pg-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+.pg-title {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--px-ink);
+  color: var(--px-ivory);
+  font-size: var(--heading-md);
+}
+.pg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 24px;
+}
+.pg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.pg-row--end {
+  align-items: flex-end;
+}
+.pg-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.pg-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.pg-prop {
+  display: flex;
+  align-items: flex-end;
+  min-height: 72px;
+}
+.pg-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 4px;
+}
+.pg-slider input {
+  flex: 1;
+  max-width: 320px;
+  accent-color: var(--px-brick-dark);
+}
+.pg-foot {
+  margin-top: 40px;
+  padding: 8px 12px;
+  background: var(--px-ink);
+  color: var(--px-ivory);
+}
+.pg > .px-panel,
+.pg > .pg-grid {
+  margin-bottom: 40px;
+}

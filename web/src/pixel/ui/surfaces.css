@@ -1,0 +1,282 @@
+/* Pixel UI kit: surfaces (panel, dialog, avatar, toast, chat bubble). Tokens: styles/pixel.css */
+
+/* ---------- panel ---------- */
+.px-panel {
+  --b: var(--px-line);
+  position: relative;
+  margin: calc(var(--px-u) * 4) var(--px-u) var(--px-u);
+  padding: calc(var(--px-u) * 5) calc(var(--px-u) * 5) calc(var(--px-u) * 4);
+  background: var(--px-surface);
+  color: var(--px-text);
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--b),
+    0 var(--px-u) 0 0 var(--b),
+    calc(var(--px-u) * -1) 0 0 0 var(--b),
+    var(--px-u) 0 0 0 var(--b),
+    inset var(--px-u) var(--px-u) 0 0 var(--px-hi),
+    inset calc(var(--px-u) * -1) calc(var(--px-u) * -1) 0 0 var(--px-shade),
+    calc(var(--px-u) * 2) calc(var(--px-u) * 2) 0 0 rgb(21 16 43 / 0.45);
+}
+.px-panel--cream {
+  --px-surface: var(--px-cream);
+  --px-hi: var(--px-ivory);
+  --px-shade: var(--px-toast);
+}
+.px-panel--glass {
+  --px-surface: rgb(255 246 223 / 0.985);
+}
+.px-panel__tab {
+  position: absolute;
+  top: calc(var(--px-u) * -5);
+  left: calc(var(--px-u) * 3);
+  margin: 0;
+  padding: 7px 12px 5px;
+  background: var(--px-ink);
+  color: var(--px-ivory);
+  font: 10px/1.4 var(--font-pixel);
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--px-ink),
+    calc(var(--px-u) * -1) 0 0 0 var(--px-ink),
+    var(--px-u) 0 0 0 var(--px-ink);
+}
+.px-dark .px-panel__tab {
+  background: var(--px-gold);
+  color: var(--px-ink);
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--px-void),
+    calc(var(--px-u) * -1) 0 0 0 var(--px-void),
+    var(--px-u) 0 0 0 var(--px-void);
+}
+.px-panel--dark {
+  --px-surface: var(--px-night);
+  --px-text: var(--px-ivory);
+  --px-hi: var(--px-azure);
+  --px-shade: var(--px-void);
+  --b: var(--px-void);
+}
+
+/* ---------- dialog (native <dialog>: focus trap, Esc, inert page) ---------- */
+.px-dialog {
+  max-width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+.px-dialog::backdrop {
+  background-color: rgb(21 16 43 / 0.35);
+  background-image: conic-gradient(rgb(21 16 43 / 0.55) 25%, transparent 0 50%, rgb(21 16 43 / 0.55) 0 75%, transparent 0);
+  background-size: 4px 4px;
+}
+.px-dialog[open] {
+  animation: px-pop var(--px-slow) steps(4) both;
+}
+.px-dialog__panel {
+  margin: calc(var(--px-u) * 6) calc(var(--px-u) * 2) calc(var(--px-u) * 2);
+}
+.px-dialog__body {
+  max-height: calc(100vh - 190px);
+  overflow: auto;
+  padding: 4px;
+}
+.px-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+@keyframes px-pop {
+  from {
+    transform: translateY(12px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+/* ---------- avatar ---------- */
+.px-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin: var(--px-u);
+  background: var(--bg, var(--px-cream));
+  color: var(--px-ink);
+  font-family: var(--font-pixel);
+  overflow: hidden;
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--px-ink),
+    0 var(--px-u) 0 0 var(--px-ink),
+    calc(var(--px-u) * -1) 0 0 0 var(--px-ink),
+    var(--px-u) 0 0 0 var(--px-ink);
+}
+.px-avatar canvas {
+  display: block;
+}
+
+/* ---------- toast ---------- */
+.px-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 14px;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.px-toast {
+  --accent: var(--px-sky);
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin: var(--px-u);
+  background: var(--px-ivory);
+  color: var(--px-ink);
+  pointer-events: auto;
+  animation: px-toast-in var(--px-slow) steps(4) both;
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--px-ink),
+    0 var(--px-u) 0 0 var(--px-ink),
+    calc(var(--px-u) * -1) 0 0 0 var(--px-ink),
+    var(--px-u) 0 0 0 var(--px-ink),
+    calc(var(--px-u) * 2) calc(var(--px-u) * 2) 0 0 rgb(21 16 43 / 0.45);
+}
+.px-toast--success {
+  --accent: var(--px-leaf);
+}
+.px-toast--warn {
+  --accent: var(--px-gold);
+}
+.px-toast--error {
+  --accent: var(--px-brick);
+}
+.px-toast__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  background: var(--accent);
+  font: 14px/1 var(--font-pixel);
+}
+.px-toast__body {
+  flex: 1;
+  padding: 10px 12px;
+}
+.px-toast__title {
+  font: 9px/1.5 var(--font-pixel);
+  margin-bottom: 4px;
+}
+.px-toast__msg {
+  font-size: var(--text-sm);
+  line-height: 1.2;
+}
+.px-toast__close {
+  align-self: flex-start;
+  margin: 4px;
+  padding: 2px 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--px-ink);
+  font: 10px/1.5 var(--font-pixel);
+  cursor: pointer;
+}
+.px-toast__close:hover {
+  background: var(--px-butter);
+}
+@keyframes px-toast-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+/* ---------- chat bubble ---------- */
+.px-bubble-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 8px 0 18px;
+}
+.px-bubble-row--user {
+  flex-direction: row-reverse;
+}
+.px-bubble {
+  --fill: var(--px-ivory);
+  --ink: var(--px-ink);
+  position: relative;
+  max-width: min(520px, 100%);
+  margin: var(--px-u);
+  padding: 10px 14px 12px;
+  background: var(--fill);
+  color: var(--px-ink);
+  font-size: var(--text-base);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  filter: drop-shadow(var(--px-u) 0 0 var(--ink)) drop-shadow(calc(var(--px-u) * -1) 0 0 var(--ink)) drop-shadow(0 var(--px-u) 0 var(--ink))
+    drop-shadow(0 calc(var(--px-u) * -1) 0 var(--ink));
+}
+.px-bubble--user {
+  --fill: var(--px-sky-light);
+}
+.px-bubble__name {
+  display: block;
+  margin-bottom: 4px;
+  font: 8px/1.4 var(--font-pixel);
+  color: var(--px-slate);
+}
+/* stepped speech tail, drawn in the fill colour and outlined by the same drop-shadow filter */
+.px-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: calc(var(--px-u) * -3);
+  width: var(--px-u);
+  height: var(--px-u);
+  background: var(--fill);
+}
+.px-bubble--agent::after {
+  left: calc(var(--px-u) * 2);
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--fill),
+    calc(var(--px-u) * 1) calc(var(--px-u) * -1) 0 0 var(--fill),
+    0 calc(var(--px-u) * -2) 0 0 var(--fill),
+    calc(var(--px-u) * 1) calc(var(--px-u) * -2) 0 0 var(--fill),
+    calc(var(--px-u) * 2) calc(var(--px-u) * -2) 0 0 var(--fill),
+    0 calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * 1) calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * 2) calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * 3) calc(var(--px-u) * -3) 0 0 var(--fill);
+}
+.px-bubble--user::after {
+  right: calc(var(--px-u) * 2);
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--fill),
+    calc(var(--px-u) * -1) calc(var(--px-u) * -1) 0 0 var(--fill),
+    0 calc(var(--px-u) * -2) 0 0 var(--fill),
+    calc(var(--px-u) * -1) calc(var(--px-u) * -2) 0 0 var(--fill),
+    calc(var(--px-u) * -2) calc(var(--px-u) * -2) 0 0 var(--fill),
+    0 calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * -1) calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * -2) calc(var(--px-u) * -3) 0 0 var(--fill),
+    calc(var(--px-u) * -3) calc(var(--px-u) * -3) 0 0 var(--fill);
+}
+.px-bubble__dots {
+  display: inline-flex;
+  gap: 4px;
+  padding: 6px 2px 2px;
+}
+.px-bubble__dots i {
+  width: 6px;
+  height: 6px;
+  background: var(--px-ink);
+  animation: px-blink 0.9s steps(2) infinite;
+}
+.px-bubble__dots i:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.px-bubble__dots i:nth-child(3) {
+  animation-delay: 0.6s;
+}

@@ -1,0 +1,37 @@
+import { serve } from '@hono/node-server';
+import { createApp } from './app.ts';
+import { config } from './config.ts';
+import { openDb } from './db.ts';
+import { scanLiveJobs } from './ingest.ts';
+import { probeLlm, warmUp } from './llm.ts';
+import { seedDatabase } from './seed.ts';
+import { processDueIntros, runAllDigests } from './services.ts';
+
+const db = openDb();
+const seeded = seedDatabase(db);
+const log = (m: string): void => void process.stdout.write(`[hd] ${m}\n`);
+log(`database ready (${seeded.jobs} jobs, ${seeded.candidates} demo candidates added)`);
+
+const llm = await probeLlm();
+log(`llm: ${llm.provider}/${llm.model} ${llm.available ? 'ready' : `offline brain in use (${llm.note})`}`);
+
+if (llm.available) void warmUp().then(() => log('llm: model warm'));
+const app = createApp(db);
+const server = serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, (info) => log(`listening on http://localhost:${info.port}`));
+
+const timers: NodeJS.Timeout[] = [];
+timers.push(setInterval(() => void processDueIntros(db).catch((e) => log(`intro tick failed: ${String(e)}`)), 2000));
+timers.push(setInterval(() => void probeLlm().then((st) => (st.available ? warmUp() : undefined)), 60_000));
+if (config.digestEveryHours > 0) timers.push(setInterval(() => void runAllDigests(db).catch((e) => log(`digest failed: ${String(e)}`)), config.digestEveryHours * 3600_000));
+if (config.liveJobSources && config.jobScanEveryHours > 0) {
+  timers.push(setInterval(() => void scanLiveJobs(db).catch((e) => log(`job scan failed: ${String(e)}`)), config.jobScanEveryHours * 3600_000));
+}
+
+function shutdown(): void {
+  for (const t of timers) clearInterval(t);
+  server.close();
+  db.close();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

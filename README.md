@@ -1,0 +1,78 @@
+# Humpty & Dumpty
+
+An open-source, self-hostable two-sided AI hiring marketplace in pixel-art style.
+**Humpty** is the candidate's agent. **Dumpty** is the hiring manager's agent. They match people and roles, and nobody is contacted until the candidate says yes.
+
+It is a behavioural re-creation of what Jack & Jill publicly describes (candidate agent + hiring agent + consent-based intros), written from public pages only. It is independent and not affiliated with them. No proprietary code or assets were used. See [What was and was not reverse-engineered](#what-was-and-was-not-reverse-engineered).
+
+## Run it
+
+Needs Node 24+ (uses `node:sqlite` and native TypeScript stripping).
+
+```powershell
+npm install
+npm run dev              # server :8787, web :5173 (open http://localhost:5173)
+```
+
+Production: `npm run build`, then `npm start` serves the API and the built web app on one port (`http://localhost:8787`).
+
+No model needed: `HD_LLM=off npm run dev` runs on the built-in rules-based brain.
+For better conversation, run [Ollama](https://ollama.com) with a small model (default `qwen3.5:4b`) or point at any OpenAI-compatible server.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `PORT` | 8787 | server port |
+| `HD_LLM` | `ollama` | `ollama`, `openai` or `off` |
+| `HD_LLM_URL` / `HD_LLM_MODEL` / `HD_LLM_KEY` | `http://localhost:11434` / `qwen3.5:4b` / none | model server |
+| `HD_EMBED_MODEL` | `all-minilm` | Ollama embedding model (falls back to TF-IDF if absent) |
+| `HD_LIVE_JOBS` | off | pull public Remotive / Arbeitnow job feeds |
+| `HD_DATA_DIR` | `./data` | SQLite location |
+
+## What you get
+
+**Humpty (candidates):** voice/text interview that builds a profile live; job matches with reasons and gaps; thumbs up/down that retrain ranking; job tracker board; mock interview with feedback; salary check from the local job corpus; intro inbox with yes/no; opt in or out of being found.
+
+**Dumpty (hiring):** brief by conversation or pasted job description; editable criteria (must-have, weight) with version history and restore; shortlist with Excellent / Strong / Good / Partial fit and evidence per criterion; save / pass teaches the ranking; consent-based intro requests; pipeline board; blind mode; fairness check; exclusion list; email digest; HMAC-signed webhooks.
+
+**Shared:** a local outbox that shows every email the agents would send (nothing is sent).
+
+## How it works
+
+```
+web (React 19, Vite)  ──/api──▶  server (Hono, node:sqlite)
+  pixel kit (canvas)               auth · repo · matching · brain
+  voice engine (browser)           LLM (Ollama / OpenAI-compatible, optional)
+```
+
+- **Brain** (`server/src/brain`): a deterministic interviewer (state machine over fields to learn) plus heuristic extraction. If an LLM is available it streams the reply and a second JSON call extracts facts; the JSON is validated by zod and merged. If the model is cold or slow it falls back to the offline reply after 12 s.
+- **Matching** (`server/src/matching.ts`): jobs for a candidate are scored by skills 36%, semantic 20%, seniority 14%, location 10%, salary 10%, goals 10%, with dealbreaker and vote adjustments. Candidates for a role use weighted criteria, brief-skill coverage, seniority, location and pay. A failed must-have caps the fit at Partial. The matcher never reads names.
+- **Consent** (`server/src/services.ts`): Dumpty requests, Humpty asks. Contact details go out only after a yes. Seeded demo candidates are answered by a simulated Humpty a few seconds later.
+- **Voice** (`web/src/voice`): Silero VAD, Whisper (worker) or browser speech recognition, Kokoro (worker) or browser TTS, sentence-streamed so speech starts on the first sentence, with barge-in. Turn detection is a heuristic end-of-turn detector behind an `EndpointingPolicy` interface, so a trained model can be dropped in.
+- **Pixel kit** (`web/src/pixel`): ≤ 32-colour palette, integer-scaled canvas scenes (meadow, office, night), sprites for both characters with states, a UI kit, bundled fonts (no CDN).
+- **Security:** scrypt passwords, httpOnly SameSite cookie, JSON-only mutations (CSRF guard), login rate limiting, per-tenant ownership checks, webhook SSRF guard, signed deliveries.
+
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Tests
+
+```powershell
+npm test          # server (node:test) + web (vitest)
+npm run typecheck
+```
+
+## What was and was not reverse-engineered
+
+Inspected: the public marketing pages and docs, public JS chunks of the marketing site, and a saved agent session that captured those pages.
+**Not** inspected: the authenticated app (it is login-gated and was not bypassed), their backend, their prompts, their models, their voice stack. Everything behind that is designed here from the described behaviour, not copied.
+
+## Honest limits
+
+- Seed jobs and candidates are **synthetic**. Live jobs come from public feeds only when `HD_LIVE_JOBS` is on, and that path is untested against the network.
+- Turn detection is **heuristic**, not a trained model.
+- Without an LLM the interviewer is rules-based: fine on structured answers, weak on nuance. With a 4B model, replies are fluent but occasionally odd.
+- Embeddings need `ollama pull all-minilm`; otherwise semantic scoring uses TF-IDF.
+- Salary benchmarks come from this app's own job corpus and are directional only.
+- Voice needs a browser with microphone permission. Whisper and Kokoro download model weights on first use.
+- Not load-tested; single-process SQLite.
+
+MIT licensed.

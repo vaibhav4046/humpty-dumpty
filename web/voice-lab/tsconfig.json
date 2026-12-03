@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["./", "../src/voice"],
+  "exclude": ["vite.config.ts", "dist"]
+}

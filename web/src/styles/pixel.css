@@ -1,0 +1,293 @@
+/* Humpty & Dumpty pixel tokens. Fonts are bundled locally (web/public/fonts), no CDN.
+   Palette mirrors web/src/pixel/palette.ts (28 colours). */
+
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('/fonts/press-start-2p-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'VT323';
+  src: url('/fonts/vt323-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* palette */
+  --px-ink: #2b1d3f;
+  --px-void: #15102b;
+  --px-white: #ffffff;
+  --px-ivory: #fff6df;
+  --px-cream: #f7e4b0;
+  --px-butter: #e8c77d;
+  --px-toast: #c59a55;
+  --px-brown: #8a5a34;
+  --px-bark: #5c3a26;
+  --px-brick: #d2503f;
+  --px-brick-dark: #93312f;
+  --px-ember: #f08a4b;
+  --px-blush: #f4a7a0;
+  --px-leaf: #a8dc72;
+  --px-meadow: #5fae4f;
+  --px-fern: #3a7d44;
+  --px-pine: #1f4f3e;
+  --px-sky-light: #8fd4f5;
+  --px-sky: #55a0e0;
+  --px-azure: #2f62b8;
+  --px-indigo: #28307f;
+  --px-night: #161a4f;
+  --px-gold: #ffd94d;
+  --px-amber: #d79a1c;
+  --px-mist: #e6e1ef;
+  --px-dusk: #a69cc0;
+  --px-slate: #6a5a86;
+
+  /* semantic */
+  --px-surface: var(--px-ivory);
+  --px-surface-2: var(--px-cream);
+  --px-text: var(--px-ink);
+  --px-text-soft: var(--px-slate);
+  --px-line: var(--px-ink);
+  --px-accent: var(--px-brick-dark);
+  --px-good: var(--px-pine);
+  --px-focus: var(--px-azure);
+  --px-hi: var(--px-white);
+  --px-shade: var(--px-butter);
+
+  /* type */
+  --font-pixel: 'Press Start 2P', 'Courier New', monospace;
+  --font-body: 'VT323', 'Courier New', monospace;
+  --text-xs: 16px;
+  --text-sm: 18px;
+  --text-base: 22px;
+  --text-lg: 28px;
+  --heading-xs: 8px;
+  --heading-sm: 10px;
+  --heading-md: 14px;
+  --heading-lg: 22px;
+  --heading-xl: clamp(22px, 1rem + 2.6vw, 40px);
+
+  /* geometry */
+  --px-u: 4px; /* one chunky "pixel" of border */
+  --px-gap: 16px;
+  --px-radius: 0;
+
+  /* motion */
+  --px-step: steps(3, end);
+  --px-fast: 90ms;
+  --px-slow: 240ms;
+
+  color-scheme: light;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --px-u: 3px;
+    --px-gap: 12px;
+  }
+}
+
+/* A surface that sits on night/indigo scenes. */
+.px-dark {
+  --px-surface: var(--px-night);
+  --px-surface-2: var(--px-indigo);
+  --px-text: var(--px-ivory);
+  --px-text-soft: var(--px-mist);
+  --px-line: var(--px-void);
+  --px-accent: var(--px-gold);
+  --px-good: var(--px-leaf);
+  --px-focus: var(--px-gold);
+  --px-hi: var(--px-azure);
+  --px-shade: var(--px-void);
+}
+
+/* ---------- base ---------- */
+
+html {
+  background: var(--px-sky);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: 1.25;
+  color: var(--px-ink);
+  /* No body background: html owns it, so the fixed z-index:-1 PixelWorld canvas paints above it. */
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  text-rendering: optimizeSpeed;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+canvas,
+img.px-img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  margin: 0 0 0.6em;
+}
+
+h1 {
+  font-size: var(--heading-xl);
+}
+h2 {
+  font-size: var(--heading-lg);
+}
+h3 {
+  font-size: var(--heading-md);
+}
+h4 {
+  font-size: var(--heading-sm);
+}
+
+p {
+  margin: 0 0 0.7em;
+}
+
+a {
+  color: var(--px-azure);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--px-brick-dark);
+}
+
+::selection {
+  background: var(--px-gold);
+  color: var(--px-ink);
+}
+
+:focus-visible {
+  outline: calc(var(--px-u) - 1px) solid var(--px-focus);
+  outline-offset: 3px;
+}
+
+/* chunky square scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--px-brown) var(--px-cream);
+}
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+::-webkit-scrollbar-track {
+  background: var(--px-cream);
+  border-left: 2px solid var(--px-ink);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--px-brown);
+  border: 2px solid var(--px-ink);
+  box-shadow: inset 2px 2px 0 var(--px-toast);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--px-brick);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- utilities ---------- */
+
+/* Notched-corner 1-step border (no pixel in the corners) with a lit top-left and a shaded bottom-right bevel.
+   Box-shadows sit outside the box, so give it a margin of var(--px-u). */
+.px-border {
+  --px-b: var(--px-line);
+  border: 0;
+  box-shadow:
+    0 calc(var(--px-u) * -1) 0 0 var(--px-b),
+    0 var(--px-u) 0 0 var(--px-b),
+    calc(var(--px-u) * -1) 0 0 0 var(--px-b),
+    var(--px-u) 0 0 0 var(--px-b),
+    inset var(--px-u) var(--px-u) 0 0 var(--px-hi),
+    inset calc(var(--px-u) * -1) calc(var(--px-u) * -1) 0 0 var(--px-shade);
+  margin: var(--px-u);
+}
+
+/* Hard drop shadow, stepped like a sprite shadow. */
+.px-shadow {
+  filter: drop-shadow(var(--px-u) var(--px-u) 0 rgb(21 16 43 / 0.55));
+}
+
+.px-surface {
+  background: var(--px-surface);
+  color: var(--px-text);
+}
+
+.px-heading {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.px-soft {
+  color: var(--px-text-soft);
+}
+
+.px-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--px-gap);
+  align-items: center;
+}
+
+.px-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--px-gap);
+}
+
+.px-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Hover/press "bob" for anything clickable that is not a PixelButton. */
+.px-press {
+  transition: transform var(--px-fast) var(--px-step);
+}
+.px-press:hover {
+  transform: translateY(-2px);
+}
+.px-press:active {
+  transform: translateY(2px);
+}

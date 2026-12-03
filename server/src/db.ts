@@ -1,0 +1,113 @@
+import { DatabaseSync } from 'node:sqlite';
+import { resolve } from 'node:path';
+import { config, ensureDataDir } from './config.ts';
+
+type Param = string | number | bigint | null | Uint8Array;
+
+const SCHEMA = `
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
+  pw_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS candidates (
+  id TEXT PRIMARY KEY, user_id TEXT, name TEXT NOT NULL, email TEXT, source TEXT NOT NULL,
+  network_opt_in INTEGER NOT NULL DEFAULT 1, profile TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, source TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS roles (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, company TEXT NOT NULL,
+  brief TEXT NOT NULL, brief_version INTEGER NOT NULL DEFAULT 1, blind INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS brief_versions (
+  role_id TEXT NOT NULL, version INTEGER NOT NULL, brief TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (role_id, version)
+);
+CREATE TABLE IF NOT EXISTS pipeline (
+  id TEXT PRIMARY KEY, role_id TEXT NOT NULL, candidate_id TEXT NOT NULL, stage TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, UNIQUE (role_id, candidate_id)
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY, role_id TEXT NOT NULL, candidate_id TEXT NOT NULL, action TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intros (
+  id TEXT PRIMARY KEY, role_id TEXT NOT NULL, candidate_id TEXT NOT NULL, status TEXT NOT NULL,
+  pitch TEXT NOT NULL, decide_at INTEGER, created_at TEXT NOT NULL, UNIQUE (role_id, candidate_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, agent TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages ON messages (user_id, agent, scope, ts);
+CREATE TABLE IF NOT EXISTS tracker (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, job_id TEXT NOT NULL, status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, UNIQUE (user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS job_votes (user_id TEXT NOT NULL, job_id TEXT NOT NULL, vote INTEGER NOT NULL, PRIMARY KEY (user_id, job_id));
+CREATE TABLE IF NOT EXISTS outbox (
+  id TEXT PRIMARY KEY, user_id TEXT, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+  kind TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, model TEXT NOT NULL, vec TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+`;
+
+export class Db {
+  readonly raw: DatabaseSync;
+
+  constructor(path: string) {
+    this.raw = new DatabaseSync(path);
+    this.raw.exec(SCHEMA);
+  }
+
+  run(sql: string, ...params: Param[]): void {
+    this.raw.prepare(sql).run(...params);
+  }
+
+  get<T>(sql: string, ...params: Param[]): T | undefined {
+    return this.raw.prepare(sql).get(...params) as T | undefined;
+  }
+
+  all<T>(sql: string, ...params: Param[]): T[] {
+    return this.raw.prepare(sql).all(...params) as T[];
+  }
+
+  tx<T>(fn: () => T): T {
+    this.raw.exec('BEGIN');
+    try {
+      const out = fn();
+      this.raw.exec('COMMIT');
+      return out;
+    } catch (e) {
+      this.raw.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  kvGet(k: string): string | undefined {
+    return this.get<{ v: string }>('SELECT v FROM kv WHERE k = ?', k)?.v;
+  }
+
+  kvSet(k: string, v: string): void {
+    this.run('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v);
+  }
+
+  close(): void {
+    this.raw.close();
+  }
+}
+
+export function openDb(path?: string): Db {
+  if (path === ':memory:') return new Db(path);
+  const dir = ensureDataDir();
+  return new Db(path ?? resolve(dir, 'humpty.db'));
+}
+
+export const nowIso = (): string => new Date().toISOString();
+export const parse = <T>(s: string): T => JSON.parse(s) as T;
+export { config };

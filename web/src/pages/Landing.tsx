@@ -1,0 +1,70 @@
+import { Link } from 'react-router-dom';
+import { Sprite } from '../pixel';
+import { PixelPanel } from '../pixel/ui/PixelPanel';
+import { PixelTag } from '../pixel/ui/PixelTag';
+import { PixelButton } from '../pixel/ui/PixelButton';
+
+export function Landing() {
+  return (
+    <>
+      <section className="hero">
+        <div className="stack">
+          <h1>Put your career back together again.</h1>
+          <p className="hero__lead">
+            <strong>Humpty</strong> talks to candidates and finds jobs worth leaving the wall for. <strong>Dumpty</strong> talks to hiring managers and finds people who fit the brief.
+            They meet in the middle. Nobody gets contacted until the candidate says yes.
+          </p>
+          <div className="row">
+            <Link to="/signup?role=candidate"><PixelButton>I&apos;m looking for a job</PixelButton></Link>
+            <Link to="/signup?role=company"><PixelButton variant="secondary">I&apos;m hiring</PixelButton></Link>
+          </div>
+          <div className="chips">
+            <PixelTag tone="good">Voice: VAD + turn detection + barge-in</PixelTag>
+            <PixelTag tone="info">Runs offline, optional local LLM</PixelTag>
+            <PixelTag tone="warn">Open source · MIT</PixelTag>
+          </div>
+        </div>
+        <div className="hero__actors" aria-hidden="false">
+          <figure><Sprite who="humpty" scale={8} state="talking" label="Humpty" /><figcaption>HUMPTY · candidates</figcaption></figure>
+          <figure><Sprite who="dumpty" scale={8} state="happy" label="Dumpty" /><figcaption>DUMPTY · hiring</figcaption></figure>
+        </div>
+      </section>
+
+      <PixelPanel title="How it works" tone="glass" className="section-gap">
+        <ol className="steps">
+          <li><h4>Talk it out</h4><p>Humpty interviews you by voice or text: role, skills, goals, dealbreakers, pay. Dumpty does the same for a role: must-haves, signals, anti-signals, the pitch.</p></li>
+          <li><h4>Get matched</h4><p>Transparent scoring: every match shows its reasons and gaps. Fit labels (Excellent, Strong, Good, Partial) instead of fake precision. Names are never read by the matcher.</p></li>
+          <li><h4>Say yes first</h4><p>Dumpty can request an intro. Humpty asks the candidate. Contact details are shared only after a yes. Declines are polite and final.</p></li>
+        </ol>
+      </PixelPanel>
+
+      <div className="grid-3 section-gap">
+        <PixelPanel title="For candidates" tone="cream">
+          <ul className="reasons">
+            <li>Mock interviews with feedback</li>
+            <li>Salary benchmark from real postings</li>
+            <li>Job tracker + upvote/downvote learning</li>
+            <li>Opt in to be found, or stay private</li>
+          </ul>
+        </PixelPanel>
+        <PixelPanel title="For hiring" tone="cream">
+          <ul className="reasons">
+            <li>Brief with version history and restore</li>
+            <li>Shortlist with evidence per criterion</li>
+            <li>Save / pass teaches the ranking</li>
+            <li>Blind mode + fairness check</li>
+            <li>Pipeline board and webhooks</li>
+          </ul>
+        </PixelPanel>
+        <PixelPanel title="Built to be hacked" tone="cream">
+          <ul className="reasons">
+            <li>Hono + SQLite + Node 24, no build step on the server</li>
+            <li>Works with Ollama or any OpenAI-compatible server</li>
+            <li>Silero VAD, Whisper, Kokoro in the browser</li>
+            <li><Link to="/docs">Read the architecture</Link></li>
+          </ul>
+        </PixelPanel>
+      </div>
+    </>
+  );
+}

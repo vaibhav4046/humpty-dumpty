@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice lab - Humpty &amp; Dumpty</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; background: #14110f; color: #eee; }
+      h1 { font-size: 16px; margin: 0 0 12px; }
+      .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+      select, input[type=text], button { font: inherit; padding: 6px 10px; background: #26211d; color: #eee; border: 1px solid #4a4038; border-radius: 4px; }
+      input[type=text] { flex: 1; min-width: 260px; }
+      button { cursor: pointer; }
+      button:disabled { opacity: 0.4; cursor: default; }
+      .badge { padding: 2px 10px; border-radius: 10px; background: #3a3128; font-weight: 600; }
+      .badge[data-state=user_speaking] { background: #2d6a4f; }
+      .badge[data-state=thinking] { background: #8a6d1f; }
+      .badge[data-state=agent_speaking] { background: #7b3f98; }
+      .badge[data-state=listening] { background: #1f5f8a; }
+      .meter { width: 160px; height: 10px; background: #26211d; border-radius: 5px; overflow: hidden; }
+      .meter > i { display: block; height: 100%; width: 0; background: #e9a23b; }
+      #log { border: 1px solid #4a4038; border-radius: 4px; padding: 8px; height: 320px; overflow: auto; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+      .err { color: #ff8a80; }
+      .you { color: #8fd694; }
+      .interim { color: #888; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
