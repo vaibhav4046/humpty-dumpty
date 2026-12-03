@@ -14,6 +14,7 @@ import { getLlmStatus, probeLlm } from './llm.ts';
 import * as repo from './repo.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
 import { exploreRoutes } from './routes/explore.ts';
+import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
 import { HttpError, body } from './routes/util.ts';
 import { runAllDigests } from './services.ts';
@@ -79,6 +80,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api/humpty', humptyRoutes(db));
   app.route('/api/humpty', exploreRoutes(db));
   app.route('/api/dumpty', dumptyRoutes(db));
+  app.route('/api/dumpty', hiringRoutes(db));
 
   app.get('/api/outbox', requireUser(db), (c) => c.json({ emails: repo.outboxFor(db, c.get('user').id) }));
 

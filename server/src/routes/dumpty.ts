@@ -160,7 +160,7 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     return c.json({
       checked: a.length, maxScoreDifferenceWhenNamesShuffled: maxDiff,
       usedFields: ['skills', 'years of experience', 'seniority', 'location & remote preference', 'pay expectations', 'goals & industries', 'summary text'],
-      neverUsed: ['name', 'photo', 'age', 'gender', 'ethnicity', 'school name'],
+      neverUsed: ['name', 'photo', 'age', 'gender', 'ethnicity', 'school name', 'visa status (shown as information only, never scored)'],
       blindMode: role.blind,
       note: 'Name invariance is tested here. Proxy bias in free-text fields is not eliminated; review shortlists critically.',
     });

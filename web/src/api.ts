@@ -86,6 +86,16 @@ export interface HomeData {
   recentlyTracked: Array<{ job: Job; status: string; updatedAt: string }>; topCompanies: CompanyCard[];
 }
 
+export type BriefKey = 'role' | 'skills' | 'level' | 'where' | 'comp' | 'signals' | 'pitch';
+export interface BriefQuestion { key: BriefKey; prompt: string; kind: 'text' | 'level' | 'where' | 'comp'; hint: string }
+export type ShortlistItem = CandidateMatch & { take: string; unseen: boolean; visaNote: string | null };
+export interface PayCheck { verdict: 'unknown' | 'below' | 'in' | 'above'; n: number; p25: number; p75: number; currency: string; message: string }
+export interface DumptyHome {
+  firstName: string;
+  roles: Array<{ id: string; title: string; company: string; completeness: number; newCandidates: number; saved: number; hired: number; introsPending: number; introsAccepted: number; openQuestions: number }>;
+  totals: { newCandidates: number; introsPending: number; introsAccepted: number };
+}
+
 export interface MockFeedback { score: number; strengths: string[]; improvements: string[]; tip: string; engine: 'llm' | 'heuristic' }
 export type TrackerStatus = 'saved' | 'applied' | 'interviewing' | 'offer' | 'rejected';
 export interface IntroForCandidate { id: string; status: 'requested' | 'accepted' | 'declined'; pitch: string; createdAt: string; role: { title: string; company: string } | null }
@@ -140,6 +150,12 @@ export const api = {
     intro: (id: string, cid: string) => post<{ intro: { status: string } }>(`/api/dumpty/roles/${id}/candidates/${cid}/intro`),
     pipeline: (id: string) => get<{ items: PipelineItem[] }>(`/api/dumpty/roles/${id}/pipeline`),
     setStage: (id: string, cid: string, stage: PipelineEntry['stage'], note?: string) => put<{ entry: PipelineEntry }>(`/api/dumpty/roles/${id}/pipeline/${cid}`, { stage, note }),
+    home: () => get<DumptyHome>('/api/dumpty/home'),
+    questions: (id: string) => get<{ questions: BriefQuestion[]; completeness: number }>(`/api/dumpty/roles/${id}/questions`),
+    answerQuestion: (id: string, key: BriefKey, value: Record<string, unknown>) => post<{ brief: HiringBrief; version: number; questions: BriefQuestion[] }>(`/api/dumpty/roles/${id}/questions/${key}/answer`, value),
+    skipQuestion: (id: string, key: BriefKey) => post<{ questions: BriefQuestion[]; completeness: number }>(`/api/dumpty/roles/${id}/questions/${key}/skip`),
+    shortlist: (id: string) => get<{ candidates: ShortlistItem[]; unseen: number; ready: boolean; blind: boolean; pay: PayCheck }>(`/api/dumpty/roles/${id}/shortlist`),
+    markSeen: (id: string, cid: string) => post<{ ok: true }>(`/api/dumpty/roles/${id}/candidates/${cid}/seen`),
     exclude: (id: string, names: string[]) => post<{ excluded: number }>(`/api/dumpty/roles/${id}/exclude`, { names }),
     digest: (id: string) => post<{ sent: number }>(`/api/dumpty/roles/${id}/digest`),
     fairness: (id: string) => get<FairnessReport>(`/api/dumpty/roles/${id}/fairness`),

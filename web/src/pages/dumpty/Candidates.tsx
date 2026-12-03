@@ -1,75 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { CandidateMatch, PipelineStage } from '../../../../shared/types';
+import type { PipelineStage } from '../../../../shared/types';
 import { api } from '../../api';
 import type { FairnessReport, PipelineItem } from '../../api';
 import { PixelButton } from '../../pixel/ui/PixelButton';
-import { PixelMeter } from '../../pixel/ui/PixelMeter';
 import { PixelTag } from '../../pixel/ui/PixelTag';
 
 const TONE = { Excellent: 'good', Strong: 'good', Good: 'warn', Partial: 'bad' } as const;
-
-function CandidateCard({ c, roleId, blind, onChange, showActions }: { c: CandidateMatch; roleId: string; blind: boolean; onChange(): void; showActions: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState('');
-  const [err, setErr] = useState('');
-  const run = async (k: string, fn: () => Promise<unknown>) => {
-    setBusy(k); setErr('');
-    try { await fn(); onChange(); } catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
-  };
-  return (
-    <li className="card">
-      <div className="card__head">
-        <div>
-          <h4>{blind ? c.name : c.name}</h4>
-          <div className="small">{c.currentTitle}{c.currentCompany && !blind ? ` at ${c.currentCompany}` : ''}</div>
-          <div className="small muted">{c.seniority} · {c.yearsExperience}y · {c.location}{c.recentlyStarted ? ' · recently started a new role' : ''}</div>
-        </div>
-        <PixelTag tone={TONE[c.fit]}>{c.fit}</PixelTag>
-      </div>
-      <p className="small">{c.summary}</p>
-      <div className="chips">{c.skills.slice(0, 8).map((s) => <PixelTag key={s} tone="info">{s}</PixelTag>)}</div>
-      <button type="button" className="px-input-inline" style={{ marginTop: 8, cursor: 'pointer' }} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Show'} evidence per criterion</button>
-      {open && (
-        <ul className="reasons" style={{ listStyle: 'none', paddingLeft: 0 }}>
-          {c.criteria.map((k) => (
-            <li key={k.criterionId}>
-              <PixelMeter label={k.label} value={Math.round(k.score * 100)} segments={5} tone={k.score >= 0.7 ? 'good' : k.score >= 0.4 ? 'gold' : 'bad'} />
-              <span className="small muted">{k.evidence}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {showActions && (
-        <div className="row" style={{ marginTop: 8 }}>
-          <PixelButton size="sm" variant="secondary" loading={busy === 'save'} onClick={() => void run('save', () => api.dumpty.save(roleId, c.candidateId))}>Save</PixelButton>
-          <PixelButton size="sm" variant="ghost" loading={busy === 'pass'} onClick={() => void run('pass', () => api.dumpty.pass(roleId, c.candidateId))}>Pass</PixelButton>
-          <PixelButton size="sm" loading={busy === 'intro'} onClick={() => void run('intro', () => api.dumpty.intro(roleId, c.candidateId))}>Request intro</PixelButton>
-        </div>
-      )}
-      {c.stage !== 'new' && <p className="small muted">stage: {c.stage.replace('_', ' ')}</p>}
-      {err && <p className="err" role="alert">{err}</p>}
-    </li>
-  );
-}
-
-export function CandidatesTab({ roleId, refreshKey, onChanged }: { roleId: string; refreshKey: number; onChanged(): void }) {
-  const [data, setData] = useState<{ candidates: CandidateMatch[]; ready: boolean; blind: boolean } | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    api.dumpty.candidates(roleId).then((d) => alive && (setData(d), setError(''))).catch((e: Error) => alive && setError(e.message));
-    return () => { alive = false; };
-  }, [roleId, refreshKey]);
-  if (error) return <p className="err" role="alert">{error}</p>;
-  if (!data) return <p className="muted">Searching…</p>;
-  if (!data.ready) return <p className="empty">Describe the role to Dumpty first (title, must-haves). Candidates appear when the brief has substance.</p>;
-  if (data.candidates.length === 0) return <p className="empty">No new candidates fit yet. Loosen a must-have or add skills.</p>;
-  return (
-    <ul className="list">
-      {data.candidates.map((c) => <CandidateCard key={c.candidateId} c={c} roleId={roleId} blind={data.blind} onChange={onChanged} showActions />)}
-    </ul>
-  );
-}
 
 const STAGES: Array<{ s: PipelineStage; label: string }> = [
   { s: 'saved', label: 'Saved' }, { s: 'intro_requested', label: 'Intro requested' }, { s: 'intro_made', label: 'Intro made' }, { s: 'hired', label: 'Hired' }, { s: 'archived', label: 'Archived' },

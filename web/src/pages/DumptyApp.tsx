@@ -1,17 +1,50 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ChatMessage, HiringBrief } from '../../../shared/types';
 import { api } from '../api';
-import type { RoleWithMeta } from '../api';
+import type { DumptyHome, RoleWithMeta } from '../api';
 import { AgentChatPanel } from '../components/AgentChatPanel';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { BriefView } from './dumpty/BriefView';
-import { CandidatesTab, PipelineTab, SettingsTab } from './dumpty/Candidates';
+import { PipelineTab, SettingsTab } from './dumpty/Candidates';
+import { BriefQuestions } from './dumpty/Questions';
+import { Shortlist } from './dumpty/Shortlist';
 
-function RoleList({ onOpen }: { onOpen(id: string): void }) {
+const greeting = (h: number): string => (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
+
+function HomeSummary({ home, onOpen }: { home: DumptyHome; onOpen(id: string, tab?: string): void }) {
+  const t = home.totals;
+  const busy = home.roles.filter((r) => r.newCandidates > 0 || r.introsPending > 0 || r.openQuestions > 0);
+  return (
+    <PixelPanel title={`${greeting(new Date().getHours())}, ${home.firstName}`} tone="ivory">
+      {home.roles.length === 0
+        ? <p className="small">Open a role and brief Dumpty. Your shortlist and intros show up here.</p>
+        : (
+          <>
+            <p className="small"><strong>{t.newCandidates}</strong> new {t.newCandidates === 1 ? 'candidate' : 'candidates'} to review · <strong>{t.introsPending}</strong> {t.introsPending === 1 ? 'intro' : 'intros'} waiting on a candidate · <strong>{t.introsAccepted}</strong> accepted</p>
+            <ul className="list">
+              {busy.map((r) => (
+                <li key={r.id} className="row">
+                  <b>{r.title}</b>
+                  {r.newCandidates > 0 && <PixelButton size="sm" onClick={() => onOpen(r.id, 'candidates')}>{r.newCandidates} new</PixelButton>}
+                  {r.introsPending > 0 && <PixelTag tone="warn">{r.introsPending} intro pending</PixelTag>}
+                  {r.openQuestions > 0 && <PixelButton size="sm" variant="secondary" onClick={() => onOpen(r.id, 'brief')}>{r.openQuestions} questions</PixelButton>}
+                </li>
+              ))}
+              {busy.length === 0 && <li className="small muted">Nothing needs you right now.</li>}
+            </ul>
+          </>
+        )}
+    </PixelPanel>
+  );
+}
+
+function RoleList({ onOpen }: { onOpen(id: string, tab?: string): void }) {
+  const [home, setHome] = useState<DumptyHome | null>(null);
+  useEffect(() => { api.dumpty.home().then(setHome).catch(() => undefined); }, []);
   const [roles, setRoles] = useState<RoleWithMeta[] | null>(null);
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
@@ -27,6 +60,8 @@ function RoleList({ onOpen }: { onOpen(id: string): void }) {
   };
 
   return (
+    <>
+    {home && <HomeSummary home={home} onOpen={onOpen} />}
     <div className="grid-2">
       <PixelPanel title="Your roles" tone="glass">
         {!roles && <p className="muted">Loading…</p>}
@@ -52,13 +87,19 @@ function RoleList({ onOpen }: { onOpen(id: string): void }) {
         </form>
       </PixelPanel>
     </div>
+    </>
   );
 }
 
 type Tab = 'brief' | 'candidates' | 'pipeline' | 'settings';
+const isTab = (s: string | null): s is Tab => s === 'brief' || s === 'candidates' || s === 'pipeline' || s === 'settings';
 
 function RoleWorkspace({ roleId, onBack }: { roleId: string; onBack(): void }) {
-  const [tab, setTab] = useState<Tab>('brief');
+  const [sp, setSp] = useSearchParams();
+  const requested = sp.get('tab');
+  // The URL is the source of truth: ?tab=candidates&review=<id> is shareable and Back works.
+  const tab: Tab = sp.get('review') ? 'candidates' : isTab(requested) ? requested : 'brief';
+  const setTab = (t: Tab) => setSp(t === 'brief' ? {} : { tab: t });
   const [data, setData] = useState<{ messages: ChatMessage[]; role: RoleWithMeta } | null>(null);
   const [brief, setBrief] = useState<HiringBrief | null>(null);
   const [version, setVersion] = useState(1);
@@ -97,12 +138,15 @@ function RoleWorkspace({ roleId, onBack }: { roleId: string; onBack(): void }) {
               onReplyDone={() => { void api.dumpty.role(roleId).then((r) => { setBrief(r.role.brief); setVersion(r.role.briefVersion); }); bump(); }}
             />
           </PixelPanel>
-          <PixelPanel title="The brief" tone="cream">
-            <BriefView roleId={roleId} brief={brief} version={version} onSaved={(b, v) => { setBrief(b); setVersion(v); bump(); }} />
-          </PixelPanel>
+          <div className="stack">
+            <BriefQuestions roleId={roleId} refreshKey={tick} onChanged={() => { void api.dumpty.role(roleId).then((r) => { setBrief(r.role.brief); setVersion(r.role.briefVersion); }); bump(); }} />
+            <PixelPanel title="The brief" tone="cream">
+              <BriefView roleId={roleId} brief={brief} version={version} onSaved={(b, v) => { setBrief(b); setVersion(v); bump(); }} />
+            </PixelPanel>
+          </div>
         </div>
       )}
-      {tab === 'candidates' && <PixelPanel title="Shortlist" tone="glass"><CandidatesTab roleId={roleId} refreshKey={tick + version} onChanged={bump} /></PixelPanel>}
+      {tab === 'candidates' && <PixelPanel title="Shortlist" tone="glass"><Shortlist roleId={roleId} refreshKey={version} onChanged={bump} /></PixelPanel>}
       {tab === 'pipeline' && <PixelPanel title="Pipeline" tone="glass"><PipelineTab roleId={roleId} refreshKey={tick} onChanged={bump} /></PixelPanel>}
       {tab === 'settings' && <PixelPanel title="Fairness, exclusions, hooks" tone="glass"><SettingsTab roleId={roleId} blind={blind} onBlind={(v) => { setBlind(v); bump(); }} /></PixelPanel>}
     </>
@@ -115,5 +159,5 @@ export function DumptyApp() {
   const roleId = (params['*'] ?? '').split('/')[0];
   return roleId
     ? <RoleWorkspace roleId={roleId} onBack={() => nav('/dumpty')} />
-    : <RoleList onOpen={(id) => nav(`/dumpty/${id}`)} />;
+    : <RoleList onOpen={(id, tab) => nav(tab && tab !== 'brief' ? `/dumpty/${id}?tab=${tab}` : `/dumpty/${id}`)} />;
 }
