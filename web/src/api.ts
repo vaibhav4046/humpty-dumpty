@@ -71,6 +71,21 @@ export interface SalaryResult {
   yours: { min: number; max: number | null; currency: string } | null;
 }
 
+export type VisaSignal = 'sponsors' | 'no_sponsor' | 'unknown';
+export interface SalaryView { min: number; max: number; currency: string; estimated: boolean; n: number }
+export interface FeedItem {
+  job: Job; score: number; fit: JobMatch['fit']; reasons: string[]; gaps: string[]; take: string; visa: VisaSignal;
+  salary: SalaryView | null; tracked: boolean; unseen: boolean; bucket: 'Today' | 'Yesterday' | 'This week' | 'Earlier';
+}
+export interface CompanyCard {
+  company: string; openRoles: number; titles: string[]; locations: string[]; topSkills: string[];
+  medianPay: { value: number; currency: string } | null; bestScore: number; sponsors: boolean;
+}
+export interface HomeData {
+  firstName: string; ready: boolean; newForYou: number; topPicks: FeedItem[]; askSponsorship: boolean;
+  recentlyTracked: Array<{ job: Job; status: string; updatedAt: string }>; topCompanies: CompanyCard[];
+}
+
 export interface MockFeedback { score: number; strengths: string[]; improvements: string[]; tip: string; engine: 'llm' | 'heuristic' }
 export type TrackerStatus = 'saved' | 'applied' | 'interviewing' | 'offer' | 'rejected';
 export interface IntroForCandidate { id: string; status: 'requested' | 'accepted' | 'declined'; pitch: string; createdAt: string; role: { title: string; company: string } | null }
@@ -103,6 +118,11 @@ export const api = {
     mockFeedback: (question: string, answer: string) => post<MockFeedback>('/api/humpty/mock/feedback', { question, answer }),
     salary: () => get<SalaryResult>('/api/humpty/salary'),
     digest: () => post<{ sent: number }>('/api/humpty/digest'),
+    home: () => get<HomeData>('/api/humpty/home'),
+    feed: () => get<{ ready: boolean; top: FeedItem[]; recent: FeedItem[]; unseen: number; hiddenForVisa: number; needsSponsorship: boolean | null }>('/api/humpty/feed'),
+    job: (id: string) => get<{ item: FeedItem; similar: Array<{ id: string; title: string; location: string }> }>(`/api/humpty/jobs/${id}`),
+    markSeen: (id: string) => post<{ ok: true }>(`/api/humpty/jobs/${id}/seen`),
+    companies: () => get<{ companies: CompanyCard[]; ready: boolean }>('/api/humpty/companies'),
   },
 
   dumpty: {

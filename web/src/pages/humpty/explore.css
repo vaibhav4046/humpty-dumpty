@@ -1,0 +1,28 @@
+/* Explore + Home. Uses the pixel kit's tokens; no new colours. */
+.xp { display: grid; gap: 12px; }
+.xp__bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.xp__seg { display: inline-flex; gap: 4px; }
+.xp__seg button[aria-selected='true'] { outline: 2px solid currentColor; outline-offset: -2px; font-weight: 700; }
+.xp__split { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 960px) { .xp__split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; } }
+@media (max-width: 959px) { .xp__split[data-open='true'] .xp__list { display: none; } .xp__split:not([data-open='true']) .xp__detail { display: none; } }
+.xp__list { display: grid; gap: 10px; min-width: 0; }
+.xp__detail { position: sticky; top: 8px; max-height: calc(100vh - 24px); overflow: auto; min-width: 0; }
+@media (max-width: 959px) { .xp__detail { position: static; max-height: none; } }
+.xp__h { margin: 4px 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.7; }
+.xp__rail { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
+.xp__rail > button { flex: 0 0 200px; scroll-snap-align: start; text-align: left; }
+.xp__row { display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; background: transparent; padding: 8px 10px; border: 2px solid transparent; }
+.xp__row:hover, .xp__row:focus-visible { border-color: currentColor; }
+.xp__row[aria-current='true'] { border-color: currentColor; background: rgba(255, 255, 255, 0.35); }
+.xp__row b { display: block; }
+.xp__row small { opacity: 0.75; }
+.xp__dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: currentColor; }
+.xp__take { border-left: 4px solid currentColor; padding: 4px 10px; margin: 8px 0; font-style: normal; }
+.xp__desc { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; font-size: 0.9rem; }
+.xp__facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0; font-size: 0.9rem; }
+.xp__facts dt { opacity: 0.7; }
+.xp__facts dd { margin: 0; }
+.xp__cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.xp__keys { font-size: 0.75rem; opacity: 0.7; }
+.xp__keys kbd { border: 1px solid currentColor; padding: 0 4px; }

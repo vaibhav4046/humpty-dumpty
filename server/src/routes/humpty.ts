@@ -23,6 +23,7 @@ const profileEdit = z.object({
   currency: z.string().length(3).optional(), goals: z.array(z.string().max(160)).max(8).optional(),
   dealbreakers: z.array(z.string().max(120)).max(8).optional(), openness: z.enum(['active', 'passive', 'not_looking']).optional(),
   seniority: z.enum(['junior', 'mid', 'senior', 'staff', 'lead']).optional(),
+  needsSponsorship: z.boolean().optional(),
 });
 
 export function humptyRoutes(db: Db): Hono<AuthEnv> {
@@ -51,6 +52,7 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
       ...edit, skills: undefined, goals: undefined, dealbreakers: undefined, ...(edit.openness ? { opennessKnown: true } : {}),
     });
     const final: CandidateProfile = { ...next, skills: edit.skills ?? next.skills, goals: edit.goals ?? next.goals, dealbreakers: edit.dealbreakers ?? next.dealbreakers };
+    if (edit.needsSponsorship !== undefined) final.needsSponsorship = edit.needsSponsorship;
     final.completeness = completeness(final);
     repo.saveProfile(db, u.id, final);
     return c.json({ profile: final });

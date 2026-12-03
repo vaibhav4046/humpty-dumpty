@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CandidateProfile, JobMatch } from '../../../../shared/types';
+import type { CandidateProfile } from '../../../../shared/types';
 import { api } from '../../api';
 import type { IntroForCandidate, MockFeedback, SalaryResult, TrackerStatus } from '../../api';
 import { PixelButton } from '../../pixel/ui/PixelButton';
@@ -10,7 +10,6 @@ import { PixelTextarea } from '../../pixel/ui/PixelTextarea';
 const fmt = (n: number | null, cur: string): string =>
   n == null ? '' : new Intl.NumberFormat('en', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
 
-const TONE = { Excellent: 'good', Strong: 'good', Good: 'warn', Partial: 'bad' } as const;
 const realList = (xs: string[]): string[] => xs.filter((x) => !/^none( stated)?$/i.test(x.trim()));
 
 function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string; reload(): void } {
@@ -48,48 +47,6 @@ export function ProfileCard({ profile, networkOptIn, onNetwork }: { profile: Can
         Let hiring agents find me (you still approve every intro)
       </label>
     </div>
-  );
-}
-
-export function MatchesTab({ refreshKey }: { refreshKey: number }) {
-  const { data, error, reload } = useAsync(() => api.humpty.matches(), [refreshKey]);
-  const [busy, setBusy] = useState('');
-
-  const act = async (id: string, fn: () => Promise<unknown>) => {
-    setBusy(id);
-    try { await fn(); reload(); } finally { setBusy(''); }
-  };
-
-  if (error) return <p className="err" role="alert">{error}</p>;
-  if (!data) return <p className="muted">Finding jobs…</p>;
-  if (!data.ready) return <p className="empty">Tell Humpty your role and skills first, then matches appear here.</p>;
-  return (
-    <ul className="list">
-      {data.matches.map((m: JobMatch & { tracked: boolean }) => (
-        <li key={m.job.id} className="card">
-          <div className="card__head">
-            <div>
-              <h4>{m.job.title}</h4>
-              <div className="small muted">{m.job.company} · {m.job.location} · {m.job.remote}{m.job.salaryMin ? ` · ${fmt(m.job.salaryMin, m.job.currency)}–${fmt(m.job.salaryMax, m.job.currency)}` : ''}</div>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <div className={`score fit--${m.fit}`}>{Math.round(m.score)}%</div>
-              <PixelTag tone={TONE[m.fit]}>{m.fit}</PixelTag>
-            </div>
-          </div>
-          <ul className="reasons">
-            {m.reasons.slice(0, 3).map((r) => <li key={r}>{r}</li>)}
-            {m.gaps.slice(0, 2).map((g) => <li key={g} className="gap">{g}</li>)}
-          </ul>
-          <div className="row" style={{ marginTop: 8 }}>
-            <PixelButton size="sm" variant="secondary" disabled={busy === m.job.id} onClick={() => void act(m.job.id, () => api.humpty.vote(m.job.id, 1))} aria-label={`More like ${m.job.title}`}>👍</PixelButton>
-            <PixelButton size="sm" variant="secondary" disabled={busy === m.job.id} onClick={() => void act(m.job.id, () => api.humpty.vote(m.job.id, -1))} aria-label={`Fewer like ${m.job.title}`}>👎</PixelButton>
-            {m.tracked ? <PixelTag tone="good">tracked</PixelTag> : <PixelButton size="sm" disabled={busy === m.job.id} onClick={() => void act(m.job.id, () => api.humpty.track(m.job.id, 'saved'))}>Track</PixelButton>}
-            {m.job.url && /^https?:\/\//.test(m.job.url) && <a className="small right" href={m.job.url} target="_blank" rel="noopener noreferrer">view posting ({m.job.source})</a>}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
 

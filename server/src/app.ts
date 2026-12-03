@@ -13,6 +13,7 @@ import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
 import * as repo from './repo.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
+import { exploreRoutes } from './routes/explore.ts';
 import { humptyRoutes } from './routes/humpty.ts';
 import { HttpError, body } from './routes/util.ts';
 import { runAllDigests } from './services.ts';
@@ -76,6 +77,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.get('/api/me', (c) => c.json({ user: userFromRequest(db, c) }));
 
   app.route('/api/humpty', humptyRoutes(db));
+  app.route('/api/humpty', exploreRoutes(db));
   app.route('/api/dumpty', dumptyRoutes(db));
 
   app.get('/api/outbox', requireUser(db), (c) => c.json({ emails: repo.outboxFor(db, c.get('user').id) }));

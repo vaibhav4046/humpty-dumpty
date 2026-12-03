@@ -30,7 +30,7 @@ For better conversation, run [Ollama](https://ollama.com) with a small model (de
 
 ## What you get
 
-**Humpty (candidates):** voice/text interview that builds a profile live; job matches with reasons and gaps; thumbs up/down that retrain ranking; job tracker board; mock interview with feedback; salary check from the local job corpus; intro inbox with yes/no; opt in or out of being found.
+**Humpty (candidates):** voice/text interview that builds a profile live; a **Home** digest and an **Explore** feed (Top matches rail, day-grouped Most recent with unseen dots, Companies view, a deep-linkable role pane at `?review=<id>`, keyboard `j/k/t/p/Esc`); a one-line "Humpty's take" per role built from the real match reasons; a **visa-sponsorship filter** that hides roles whose text refuses sponsorship; pay shown as stated or as a clearly labelled estimate from similar postings; thumbs up/down that retrain ranking; job tracker board; mock interview with feedback; salary check from the local job corpus; intro inbox with yes/no; opt in or out of being found.
 
 **Dumpty (hiring):** brief by conversation or pasted job description; editable criteria (must-have, weight) with version history and restore; shortlist with Excellent / Strong / Good / Partial fit and evidence per criterion; save / pass teaches the ranking; consent-based intro requests; pipeline board; blind mode; fairness check; exclusion list; email digest; HMAC-signed webhooks.
 
@@ -62,8 +62,8 @@ npm run typecheck
 
 ## What was and was not reverse-engineered
 
-Inspected: the public marketing pages and docs, public JS chunks of the marketing site, and a saved agent session that captured those pages.
-**Not** inspected: the authenticated app (it is login-gated and was not bypassed), their backend, their prompts, their models, their voice stack. Everything behind that is designed here from the described behaviour, not copied.
+Inspected: the public marketing pages and docs, public JS chunks of the marketing site, a saved agent session that captured those pages, and, in a second pass, the logged-in candidate dashboard as seen by its own user in their own browser session (screens only: home, explore/inbox, tracker, role detail), plus a static scan of the app's public JavaScript chunks for library names and route shapes, following the method of [REA](https://github.com/morluto/rea) applied by hand (the REA package itself was not installed or run). From that we took product ideas only: the explore/home layout, deep-linkable role review, unseen tracking, honest "estimated salary" labelling, a right-to-work filter.
+**Not** done: logging in on anyone's behalf, reading private API responses, calling their endpoints, copying their code, copy, assets or data. The bundle also exposes internal staff-tool routes; those were deliberately not explored or reproduced. Their backend, prompts, models and voice pipeline remain unseen; everything here is designed from described or observed behaviour, not copied. The library names seen in their bundle (auth, analytics, realtime, WebRTC voice, speech-to-text) informed what a production deployment would need, not this code, which uses open-source alternatives.
 
 ## Honest limits
 
@@ -71,7 +71,8 @@ Inspected: the public marketing pages and docs, public JS chunks of the marketin
 - Turn detection is **heuristic**, not a trained model.
 - Without an LLM the interviewer is rules-based: fine on structured answers, weak on nuance. With a 4B model, replies are fluent but occasionally odd.
 - Embeddings need `ollama pull all-minilm`; otherwise semantic scoring uses TF-IDF.
-- Salary benchmarks come from this app's own job corpus and are directional only.
+- Salary benchmarks and per-role pay estimates come from this app's own job corpus and are directional only; an estimate needs at least 3 comparable postings and is always labelled.
+- Visa detection is wording-based (regex over the posting). "Visa not mentioned" is the honest default; always confirm with the employer. No company funding or growth data is shown because there is no source for it here.
 - Voice needs a browser with microphone permission. Whisper and Kokoro download model weights on first use.
 - Not load-tested; single-process SQLite.
 

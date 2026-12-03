@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import type { CandidateProfile, ChatMessage } from '../../../shared/types';
 import { api } from '../api';
 import { AgentChatPanel } from '../components/AgentChatPanel';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
-import { IntrosTab, MatchesTab, MockTab, ProfileCard, SalaryTab, TrackerTab } from './humpty/tabs';
+import { Explore } from './humpty/Explore';
+import { Home } from './humpty/Home';
+import { IntrosTab, MockTab, ProfileCard, SalaryTab, TrackerTab } from './humpty/tabs';
 
-type Tab = 'chat' | 'matches' | 'tracker' | 'intros' | 'mock' | 'salary';
-const TABS: Array<[Tab, string]> = [['chat', 'Chat'], ['matches', 'Jobs'], ['tracker', 'Tracker'], ['intros', 'Intros'], ['mock', 'Mock interview'], ['salary', 'Salary']];
+type Tab = 'home' | 'explore' | 'chat' | 'tracker' | 'intros' | 'mock' | 'salary';
+const TABS: Array<[Tab, string]> = [['home', 'Home'], ['explore', 'Explore'], ['chat', 'Chat'], ['tracker', 'Tracker'], ['intros', 'Intros'], ['mock', 'Mock interview'], ['salary', 'Salary']];
+const isTab = (s: string | null): s is Tab => TABS.some(([k]) => k === s);
 
 export function HumptyApp() {
-  const [tab, setTab] = useState<Tab>('chat');
+  const [sp, setSp] = useSearchParams();
   const [init, setInit] = useState<{ messages: ChatMessage[]; profile: CandidateProfile; networkOptIn: boolean } | null>(null);
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [network, setNetwork] = useState(false);
@@ -26,13 +30,20 @@ export function HumptyApp() {
   if (error) return <p className="err" role="alert">{error}</p>;
   if (!init || !profile) return <p className="app-loading">Waking Humpty…</p>;
 
+  // The URL is the source of truth, so a role can be shared as ?review=<id> and Back works.
+  const requested = sp.get('tab');
+  const tab: Tab = sp.get('review') ? 'explore' : isTab(requested) ? requested : profile.completeness >= 0.4 ? 'home' : 'chat';
+  const go = (t: Tab) => setSp(t === 'home' ? {} : { tab: t });
+
   return (
     <>
       <div className="tabbar" role="tablist" aria-label="Humpty sections">
         {TABS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{label}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => go(k)}>{label}</button>
         ))}
       </div>
+      {tab === 'home' && <Home />}
+      {tab === 'explore' && <PixelPanel title="Explore" tone="glass"><Explore onTracked={bump} /></PixelPanel>}
       {tab === 'chat' && (
         <div className="grid-2">
           <PixelPanel title="Humpty" tone="glass">
@@ -48,7 +59,6 @@ export function HumptyApp() {
           </PixelPanel>
         </div>
       )}
-      {tab === 'matches' && <PixelPanel title="Jobs for you" tone="glass"><MatchesTab refreshKey={tick} /></PixelPanel>}
       {tab === 'tracker' && <PixelPanel title="Tracker" tone="glass"><TrackerTab refreshKey={tick} /></PixelPanel>}
       {tab === 'intros' && <PixelPanel title="Introductions" tone="glass"><IntrosTab refreshKey={tick} /></PixelPanel>}
       {tab === 'mock' && <PixelPanel title="Mock interview" tone="glass"><MockTab /></PixelPanel>}

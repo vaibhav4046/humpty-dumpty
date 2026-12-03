@@ -34,6 +34,8 @@ export interface CandidateProfile {
   openness: Openness;
   /** true once the candidate has actually told us (default 'passive' is only a placeholder) */
   opennessKnown?: boolean;
+  /** true = hide roles that refuse visa sponsorship; undefined = not asked yet */
+  needsSponsorship?: boolean;
   /** 0..1, how complete the profile is (drives the interview "progress" meter) */
   completeness: number;
 }
