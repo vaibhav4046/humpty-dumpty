@@ -32,17 +32,4 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  codeql:
-    # code scanning is free only on public repos; on a private repo it needs GitHub Advanced Security, so skip it there
-    if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
-        with:
-          languages: javascript-typescript
-      - uses: github/codeql-action/analyze@v3
+# CodeQL runs through GitHub code scanning default setup (repo settings), so no codeql job here: both together conflict.
