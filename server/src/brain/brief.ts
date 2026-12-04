@@ -1,6 +1,7 @@
 import type { Criterion, HiringBrief, Seniority } from '../../../shared/types.ts';
-import { extractLocation, extractRemotePref, extractSalary, extractSkills, inferSeniority, normalizeSkills } from '../skills.ts';
+import { TITLE_LEVEL_RE, extractRemotePref, extractSalary, extractSkills, inferSeniority, normalizeSkills } from '../skills.ts';
 import { hash32, joinList, sentenceCase } from '../text.ts';
+import { criteriaFromText, locationsFromText } from './criteria.ts';
 import { dedupePhrases } from './profile.ts';
 
 export type BriefField = 'role' | 'skills' | 'level' | 'where' | 'comp' | 'signals' | 'pitch';
@@ -19,7 +20,7 @@ export function briefFilled(b: HiringBrief, f: BriefField, skipped: BriefField[]
   switch (f) {
     case 'role': return !!b.roleTitle && b.roleSummary.length > 15;
     case 'skills': return b.criteria.length >= 3;
-    case 'level': return b.levelKnown === true;
+    case 'level': return b.levelKnown === true || TITLE_LEVEL_RE.test(b.roleTitle);
     case 'where': return !!b.location || b.remote === 'remote';
     case 'comp': return b.salaryMin != null;
     case 'signals': return b.signals.length > 0 || b.antiSignals.length > 0;
@@ -37,31 +38,8 @@ export function nextBriefField(b: HiringBrief, skipped: BriefField[] = []): Brie
 
 const SIGNAL_RE = /\b(?:signals? (?:is|are|would be)|great sign|bonus if|ideally|love (?:someone|to see|it if)|would be great if|plus if)\b([^.!?\n]{6,140})/gi;
 const ANTI_RE = /\b(?:red flags?|anti-?signals?|not (?:a )?fit if|avoid|don'?t want|no one who|not looking for|deal-?breakers?)\b[: ]*([^.!?\n]{6,140})/gi;
-const BULLET_RE = /^\s*(?:[-*•·]|\d+[.)])\s+(.{12,140})$/gm;
 
 export type BriefPatch = Partial<HiringBrief>;
-
-function criteriaFromText(text: string): Criterion[] {
-  const out: Criterion[] = [];
-  const add = (label: string, must: boolean, weight: number): void => {
-    const l = sentenceCase(label.trim().replace(/[.;,]+$/, ''));
-    if (l.length < 8 || out.some((c) => c.label.toLowerCase() === l.toLowerCase())) return;
-    out.push({ id: `c_${hash32(l).toString(36)}`, label: l, weight, must });
-  };
-  for (const m of text.matchAll(BULLET_RE)) {
-    const line = m[1];
-    if (/\b(benefits?|pension|holiday|perks|salary|equity|apply|about us|we offer)\b/i.test(line) && !/experience/i.test(line)) continue;
-    add(line, /\b(must|required|essential|need)\b/i.test(line), /\b(must|required|essential)\b/i.test(line) ? 5 : 3);
-  }
-  for (const m of text.matchAll(/\b(?:must have|must-haves?|need(?:s)?|looking for someone (?:who|with)|requires?)\b[: ]*([^.!?\n]{8,140})/gi)) {
-    // "we need a senior engineer, who has scaled X" -> keep only the requirement after who/with/that
-    const rest = m[1].match(/\b(?:engineer|developer|designer|manager|scientist|analyst|architect|marketer|director|specialist|lead)s?\b[^,]*?,?\s+(?:who|with|that)\s+(.{8,})$/i);
-    add(rest ? rest[1] : m[1], true, 5);
-  }
-  const yrs = text.match(/(\d{1,2})\+?\s*years?[^.\n]{0,60}/i);
-  if (yrs) add(yrs[0], false, 2);
-  return out.slice(0, 8);
-}
 
 export function extractBriefPatch(text: string, focus: BriefField | null, current: HiringBrief): BriefPatch {
   const patch: BriefPatch = {};
@@ -95,10 +73,14 @@ export function extractBriefPatch(text: string, focus: BriefField | null, curren
   } else if (patch.roleTitle) {
     const s = inferSeniority(patch.roleTitle);
     if (s !== 'mid') { patch.seniority = s; patch.levelKnown = true; }
+  } else if (TITLE_LEVEL_RE.test(current.roleTitle)) {
+    // "Senior Backend Engineer" is already a level: never ask again
+    patch.seniority = inferSeniority(current.roleTitle);
+    patch.levelKnown = true;
   }
 
-  const loc = extractLocation(text);
-  if (loc) patch.location = loc;
+  const locs = locationsFromText(text);
+  if (locs.length) { patch.locations = locs; patch.location = locs.join(' or '); }
   const remote = extractRemotePref(text);
   if (remote) patch.remote = remote;
   if (/\bvisa sponsorship|sponsor(?:ing)? visas?\b/i.test(text)) patch.visa = !/\b(no|can'?t|cannot|don'?t|not)\b[^.]{0,20}sponsor/i.test(text);
@@ -159,7 +141,9 @@ export function mergeBrief(cur: HiringBrief, patch: BriefPatch, skipped: BriefFi
     const v = patch[k];
     if (v !== undefined && v !== null && v !== '') (next as unknown as Record<string, unknown>)[k] = v;
   }
-  next.levelKnown = patch.levelKnown === true || cur.levelKnown === true;
+  if (patch.locations?.length) next.locations = patch.locations;
+  if (!patch.seniority && !cur.levelKnown && TITLE_LEVEL_RE.test(next.roleTitle)) next.seniority = inferSeniority(next.roleTitle);
+  next.levelKnown = patch.levelKnown === true || cur.levelKnown === true || TITLE_LEVEL_RE.test(next.roleTitle);
   if (!next.pitch && next.roleTitle && next.criteria.length >= 2) next.pitch = draftPitch(next);
   next.completeness = briefCompleteness(next, skipped);
   return next;

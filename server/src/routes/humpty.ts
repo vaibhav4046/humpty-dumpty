@@ -4,7 +4,10 @@ import type { CandidateProfile } from '../../../shared/types.ts';
 import { requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { ensureGreeting, humptyTurn } from '../brain/agents.ts';
-import { completeness, mergeProfile } from '../brain/profile.ts';
+import { diffProfile } from '../brain/heard.ts';
+import { completeness, mergeProfile, missingFields } from '../brain/profile.ts';
+import type { ProfileField } from '../brain/profile.ts';
+import { applyProfileEdit, profileEditSchema, salaryRangeError, touchedQuestions } from '../brain/profileEdit.ts';
 import { parseCv } from '../cv.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
@@ -59,16 +62,32 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     return c.json({ profile: final });
   });
 
+  // Set or clear any field, add/remove list items. Returns the new profile, its completeness, what is still missing and what changed.
+  r.patch('/profile', async (c) => {
+    const edit = await body(c, profileEditSchema);
+    const u = c.get('user');
+    const skey = `humpty_skip:${u.id}`;
+    const touched = touchedQuestions(edit);
+    const skipped = repo.getSkipped<ProfileField>(db, skey).filter((f) => !touched.includes(f));
+    const before = repo.getOrCreateCandidate(db, u).profile;
+    const profile = applyProfileEdit(before, edit, skipped);
+    const rangeError = salaryRangeError(profile);
+    if (rangeError) throw new HttpError(400, rangeError);
+    repo.setSkipped(db, skey, skipped);
+    repo.saveProfile(db, u.id, profile);
+    return c.json({ profile, completeness: profile.completeness, missing: missingFields(profile, skipped), changes: diffProfile(before, profile) });
+  });
+
   // Paste a CV: preview what would be read, then apply. The text is parsed and dropped, never stored.
   r.post('/cv', async (c) => {
     const { text, apply } = await body(c, z.object({ text: z.string().min(80, 'Paste more of your CV (at least a few lines).').max(30000), apply: z.boolean().default(false) }));
     const result = parseCv(text);
     if (!result.found.length) throw new HttpError(400,'Could not find a job title, skills or dates in that text. Paste the experience and skills sections.');
-    if (!apply) return c.json({ found: result.found, applied: false });
+    if (!apply) return c.json({ found: result.found, ignored: result.ignored, applied: false });
     const u = c.get('user');
     const merged = mergeProfile(repo.getOrCreateCandidate(db, u).profile, result.patch);
     repo.saveProfile(db, u.id, merged);
-    return c.json({ found: result.found, applied: true, profile: merged });
+    return c.json({ found: result.found, ignored: result.ignored, applied: true, profile: merged });
   });
 
   r.post('/network', async (c) => {

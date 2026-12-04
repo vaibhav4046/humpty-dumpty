@@ -1,4 +1,5 @@
 import { completeJson, llmReady } from './llm.ts';
+import { extractSkills } from './skills.ts';
 import { hash32 } from './text.ts';
 import type { Job } from '../../shared/types.ts';
 
@@ -38,33 +39,158 @@ export function pickQuestion(job: Job | undefined, skills: string[], n: number):
   return pool[seed % pool.length];
 }
 
-export interface Feedback { score: number; strengths: string[]; improvements: string[]; tip: string; engine: 'llm' | 'heuristic' }
+export interface FeedbackSignal {
+  key: 'specifics' | 'numbers' | 'ownership' | 'structure' | 'relevance' | 'reasoning' | 'reflection';
+  label: string;
+  points: number;
+  max: number;
+  /** what was (or was not) found, in plain words */
+  note: string;
+}
 
-export function heuristicFeedback(question: string, answer: string): Feedback {
+export interface Feedback {
+  score: number;
+  strengths: string[];
+  improvements: string[];
+  tip: string;
+  engine: 'llm' | 'heuristic';
+  /** visible breakdown: for the rule-based engine the points add up to `score` */
+  signals: FeedbackSignal[];
+  /** plain statement of how this score was produced */
+  label: string;
+}
+
+const LABEL_RULES = 'Rule-based check (no AI model connected): it scores content signals such as specifics, numbers, ownership and outcome, not how good your idea is. Use it as a checklist.';
+const LABEL_RULES_FAILED = 'Rule-based check (the AI model did not answer): it scores content signals such as specifics, numbers, ownership and outcome, not how good your idea is. Use it as a checklist.';
+const LABEL_LLM = 'Score from an AI model. The signal breakdown below is a separate rule-based check on the same answer.';
+
+const MIN_WORDS = 5;
+const REPEAT_RATIO = 0.3;
+const STOP = new Set(['walk', 'through', 'would', 'tell', 'about', 'time', 'describe', 'what', 'your', 'that', 'with', 'from', 'have', 'does', 'this', 'which', 'when', 'where', 'they', 'them', 'were', 'there', 'their', 'then', 'than', 'into', 'over', 'been', 'must', 'should', 'could', 'happened', 'something', 'under', 'real', 'role']);
+
+const FIRST_PERSON = /\bI(?:'ve|'d|'m)?\s+(?!do not|don'?t|am not|think|guess|suppose|would|might|feel|dunno|have no|have not|had no|can'?t)([a-z]{2,})/gi;
+const TECH_VERBS = /\b(?:profil\w+|add(?:ed|ing)|wrote|writ(?:e|ing)|rewr(?:ote|ite|iting)|set up|rolled out|roll(?:ing)? out|measur\w+|migrat\w+|refactor\w+|built|build(?:ing)?|fix(?:ed|ing)?|debug\w*|instrument\w+|automat\w+|design(?:ed|ing)?|implement\w+|negotiat\w+|launch\w+|hired|reduc\w+|cut|ran|running|shipp?\w*|deploy\w+|test(?:ed|ing)|analy[sz]\w+|diagnos\w+|investigat\w+|optimi[sz]\w+|cach\w+|index\w*|query|queries|alert\w*|runbook|release\w*|rollback|incident|migration|pipeline|dashboard)\b/gi;
+const NUMBER_WITH_UNIT = /\b\d+(?:[.,]\d+)?\s?(?:%|x\b|ms\b|s\b|sec(?:onds?)?\b|min(?:ute)?s?\b|hours?\b|days?\b|weeks?\b|months?\b|years?\b|k\b|m\b|bn\b|gb\b|mb\b|rps\b|users?\b|people\b|engineers?\b|customers?\b|requests?\b|deals?\b|clients?\b)|[£$€]\s?\d/gi;
+const CONTEXT = /\b(?:last (?:year|quarter|month)|when|during|while|at [A-Z]\w+|in (?:19|20)\d{2}|our |we were|the team had)\b/;
+const ACTION = /\b(?:first|then|after that|next|so i|so we|finally|started by|began by|step)\b/i;
+const OUTCOME = /\b(?:result|outcome|as a result|which (?:meant|led|reduced|increased|saved)|fell|dropped|rose|grew|improved|reduced|increased|saved|cut)\b/i;
+const CAUSE = /\b(?:because|since|so that|trade-?off|given that)\b/i;
+const CHOICE = /\b(?:decided|instead of|rather than|versus|chose|opted|alternative|weighed)\b/i;
+const REFLECT = /\b(?:learned|learnt|lesson|next time|would do differently|in hindsight|looking back|realised|realized|takeaway)\b/i;
+const FILLER = /\b(?:um+|uh+|like,|you know|kind of|sort of)\b/i;
+const BEHAVIOURAL_Q = /^\s*(?:tell me about|describe|what is the hardest|give me an example|think of a time)/i;
+
+const stem = (w: string): string => w.slice(0, 5);
+
+function keywords(question: string): string[] {
+  return [...new Set(question.toLowerCase().replace(/[^a-z0-9+#. ]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !STOP.has(w)).map(stem))];
+}
+
+function signal(key: FeedbackSignal['key'], label: string, points: number, max: number, note: string): FeedbackSignal {
+  return { key, label, points: Math.max(0, Math.min(max, Math.round(points))), max, note };
+}
+
+function buildSignals(question: string, answer: string, words: string[]): FeedbackSignal[] {
+  const skillHits = extractSkills(answer).length;
+  const verbs = new Set([...answer.matchAll(TECH_VERBS)].map((m) => m[0].toLowerCase())).size;
+  const proper = new Set([...answer.matchAll(/(?<![.!?]\s)(?<!^)\b([A-Z][A-Za-z0-9+#.]{2,}|[A-Z]{2,}\d*)\b/g)].map((m) => m[1])).size;
+  const specifics = (skillHits >= 2 ? 10 : skillHits === 1 ? 6 : 0) + (verbs >= 3 ? 8 : verbs >= 1 ? 4 : 0) + (proper >= 1 ? 2 : 0);
+
+  const withUnit = [...answer.matchAll(NUMBER_WITH_UNIT)].length;
+  const anyDigits = /\d/.test(answer);
+  const numbers = withUnit >= 2 ? 15 : withUnit === 1 ? 11 : anyDigits ? 5 : 0;
+
+  const own = [...answer.matchAll(FIRST_PERSON)].length;
+  const ownership = own >= 3 ? 15 : own === 2 ? 11 : own === 1 ? 7 : 0;
+
+  const hasContext = CONTEXT.test(answer);
+  const hasAction = ACTION.test(answer) || verbs >= 2;
+  const hasOutcome = OUTCOME.test(answer);
+  const structure = (hasContext ? 5 : 0) + (hasAction ? 5 : 0) + (hasOutcome ? 5 : 0);
+
+  let relevance: number;
+  let relevanceNote: string;
+  if (BEHAVIOURAL_Q.test(question)) {
+    relevance = own >= 1 && words.length >= 25 ? 15 : words.length >= 25 ? 7 : 3;
+    relevanceNote = own >= 1 && words.length >= 25 ? 'Reads as a real story you were part of' : 'Not clearly a story about something you did';
+  } else {
+    const kw = keywords(question);
+    const lower = answer.toLowerCase();
+    const hit = kw.filter((k) => lower.includes(k)).length;
+    const ratio = kw.length ? hit / kw.length : 0;
+    relevance = 15 * Math.min(1, ratio / 0.5);
+    relevanceNote = kw.length ? `Mentions ${hit} of ${kw.length} key words from the question` : 'Could not tell what the question asks';
+  }
+
+  const reasoning = (CAUSE.test(answer) ? 5 : 0) + (CHOICE.test(answer) ? 5 : 0);
+  const reflection = REFLECT.test(answer) ? 10 : 0;
+
+  return [
+    signal('specifics', 'Specifics', specifics, 20, skillHits || verbs ? `Named ${skillHits} tool${skillHits === 1 ? '' : 's'} and ${verbs} concrete action${verbs === 1 ? '' : 's'}` : 'No tools or concrete actions named'),
+    signal('numbers', 'Numbers', numbers, 15, withUnit ? `${withUnit} quantified result${withUnit === 1 ? '' : 's'}` : anyDigits ? 'A number appears but not tied to a result' : 'No numbers'),
+    signal('ownership', 'Ownership', ownership, 15, own ? `${own} "I did" statement${own === 1 ? '' : 's'}` : 'No "I did" statements, only the team'),
+    signal('structure', 'Structure', structure, 15, `Context ${hasContext ? 'yes' : 'no'}, actions ${hasAction ? 'yes' : 'no'}, outcome ${hasOutcome ? 'yes' : 'no'}`),
+    signal('relevance', 'Relevance', relevance, 15, relevanceNote),
+    signal('reasoning', 'Reasoning', reasoning, 10, CAUSE.test(answer) || CHOICE.test(answer) ? 'Explained why or weighed an alternative' : 'No reasons or alternatives given'),
+    signal('reflection', 'Reflection', reflection, 10, reflection ? 'Said what you learned' : 'No lesson stated'),
+  ];
+}
+
+const STRENGTH: Record<FeedbackSignal['key'], string> = {
+  specifics: 'Specific: you named real tools and actions',
+  numbers: 'You quantified the result',
+  ownership: 'Clear personal ownership',
+  structure: 'Clear shape: context, actions, outcome',
+  relevance: 'It answers the question asked',
+  reasoning: 'You explained your reasoning',
+  reflection: 'You closed with what you learned',
+};
+const IMPROVE: Record<FeedbackSignal['key'], string> = {
+  specifics: 'Name the tools, systems or steps you actually used',
+  numbers: 'Add a number: scale, speed, money or people affected',
+  ownership: 'Say what YOU did, not just what the team did',
+  structure: 'Give the shape: the situation, what you did, then the outcome',
+  relevance: 'Answer the question that was asked, using its own key words',
+  reasoning: 'Say why you chose that approach over the alternatives',
+  reflection: 'End with what you learned or would change',
+};
+
+function nonAnswer(label: string, reason: string, tip: string, signals: FeedbackSignal[]): Feedback {
+  return {
+    score: 0, strengths: [], improvements: [reason], tip, engine: 'heuristic', label,
+    signals: signals.map((s) => ({ ...s, points: 0, note: 'Nothing to score' })),
+  };
+}
+
+export function heuristicFeedback(question: string, answer: string, modelFailed = false): Feedback {
+  const label = modelFailed ? LABEL_RULES_FAILED : LABEL_RULES;
   const words = answer.trim().split(/\s+/).filter(Boolean);
-  const strengths: string[] = [];
-  const improvements: string[] = [];
-  let score = 30;
-  if (words.length >= 40) { score += 15; strengths.push('Good depth: you gave enough detail to be convincing'); }
-  else improvements.push('Go deeper: aim for 60 to 120 words with concrete specifics');
-  if (words.length > 260) { score -= 10; improvements.push('Tighten it: long answers lose the listener'); }
-  if (/\b\d+(\.\d+)?\s?(%|x|ms|k|m|users|people|engineers|days|weeks|months|years|£|\$)/i.test(answer) || /[£$€]\d/.test(answer)) { score += 15; strengths.push('You quantified the result'); }
-  else improvements.push('Add a number: scale, speed, money or people affected');
-  if (/\b(i (led|built|owned|decided|designed|shipped|wrote|ran|fixed|proposed))\b/i.test(answer)) { score += 12; strengths.push('Clear personal ownership'); }
-  else improvements.push('Say what YOU did, not just what the team did');
-  if (/\b(result|outcome|as a result|which (meant|led|reduced|increased|saved)|learned|learnt)\b/i.test(answer)) { score += 12; strengths.push('You closed the loop with a result or lesson'); }
-  else improvements.push('End with the outcome and what you learned');
-  if (/\b(because|trade-?off|decided|instead of|versus|rather than)\b/i.test(answer)) { score += 10; strengths.push('You explained your reasoning'); }
-  if (/\b(um+|uh+|like,|you know|kind of|sort of)\b/i.test(answer)) { score -= 5; improvements.push('Trim filler words'); }
-  score = Math.max(5, Math.min(95, score));
+  const signals = buildSignals(question, answer, words);
+  if (words.length < MIN_WORDS) {
+    const reason = words.length <= 1 ? 'One word is not an answer: there is nothing to score.' : 'Too short to score: there is nothing to score yet.';
+    return nonAnswer(label, reason, 'Give a short example: the situation, what you did, and what happened.', signals);
+  }
+  const distinct = new Set(words.map((w) => w.toLowerCase().replace(/\W/g, ''))).size;
+  if (words.length >= 20 && distinct / words.length < REPEAT_RATIO) {
+    return nonAnswer(label, 'The answer repeats the same words, so there is nothing to score.', 'Replace the repeated words with one real example, with a number in it.', signals);
+  }
+  if (/^\W*(?:i (?:do not|don'?t) know|no idea|idk|pass|skip|not sure)\W*$/i.test(answer.trim())) {
+    return nonAnswer(label, 'That is not an answer: there is nothing to score.', 'Even a rough guess with your reasoning beats silence.', signals);
+  }
+  const score = signals.reduce((t, s) => t + s.points, 0);
+  const strengths = signals.filter((s) => s.points >= s.max * 0.7).map((s) => STRENGTH[s.key]);
+  const improvements = signals.filter((s) => s.points <= s.max * 0.3).sort((a, b) => a.points / a.max - b.points / b.max).map((s) => IMPROVE[s.key]);
+  if (words.length > 260) improvements.push('Tighten it: long answers lose the listener');
+  if (FILLER.test(answer)) improvements.push('Trim filler words');
   const tip = improvements[0] ?? 'Strong answer. Keep this structure: situation, action, result, lesson.';
-  void question;
-  return { score, strengths: strengths.slice(0, 3), improvements: improvements.slice(0, 3), tip, engine: 'heuristic' };
+  return { score, strengths: strengths.slice(0, 3), improvements: improvements.slice(0, 3), tip, engine: 'heuristic', signals, label };
 }
 
 export async function evaluateAnswer(question: string, answer: string): Promise<Feedback> {
-  const base = heuristicFeedback(question, answer);
-  if (!llmReady()) return base;
+  if (!llmReady()) return heuristicFeedback(question, answer);
+  const base = heuristicFeedback(question, answer, true);
+  // a one-word or repeated answer has nothing to score, whatever a model might say
+  if (base.score === 0) return { ...base, label: LABEL_RULES.replace('no AI model connected', 'nothing to score') };
   const raw = await completeJson<{ score?: number; strengths?: string[]; improvements?: string[]; tip?: string }>(
     [
       { role: 'system', content: 'You are a blunt, kind interview coach. Score the answer 0-100 and return JSON: {"score":number,"strengths":[max 3 short strings],"improvements":[max 3 short strings],"tip":"one sentence"}. Judge specificity, ownership, results, structure. Do not invent facts.' },
@@ -80,5 +206,7 @@ export async function evaluateAnswer(question: string, answer: string): Promise<
     improvements: arr(raw.improvements).length ? arr(raw.improvements) : base.improvements,
     tip: typeof raw.tip === 'string' && raw.tip ? raw.tip.slice(0, 240) : base.tip,
     engine: 'llm',
+    signals: base.signals,
+    label: LABEL_LLM,
   };
 }

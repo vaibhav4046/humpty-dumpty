@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { BriefPatch } from './brief.ts';
 import type { ProfilePatch } from './profile.ts';
-import { extractSkills, normalizeSkills } from '../skills.ts';
+import { extractSalary, extractSkills, extractWorkModes, normalizeSkills } from '../skills.ts';
+import { parseCorrections, parseNegations, sameTopic } from './intent.ts';
 import { hash32 } from '../text.ts';
 
 const num = z.preprocess((v) => (v === null || v === '' || v === undefined ? undefined : typeof v === 'string' ? Number(v.replace(/[^0-9.]/g, '')) : v), z.number().finite().optional());
@@ -33,14 +34,39 @@ export function sanitizeProfilePatch(raw: unknown, sourceText: string): ProfileP
   }
   if (d.industries?.length) patch.industries = d.industries.slice(0, 4);
   if (d.location) patch.location = d.location;
-  if (d.remotePref) patch.remotePref = d.remotePref;
-  if (d.salaryMin != null && d.salaryMin >= 10000) patch.salaryMin = d.salaryMin;
-  if (d.salaryMax != null && d.salaryMax >= 10000) patch.salaryMax = d.salaryMax;
-  if (d.currency && /^[A-Za-z]{3}$/.test(d.currency)) patch.currency = d.currency.toUpperCase();
-  if (d.goals?.length) patch.goals = d.goals.slice(0, 3);
-  if (d.dealbreakers?.length) patch.dealbreakers = d.dealbreakers.slice(0, 3);
+  // the rule-based reading runs first and wins; the model only fills gaps, and never inverts a negation or invents a maximum
+  const heard = parseNegations(parseCorrections(sourceText).rest);
+  if (d.remotePref && !extractWorkModes(sourceText).modes.length) patch.remotePref = d.remotePref;
+  if (!extractSalary(sourceText, { bare: true })) {
+    const said = statedAmounts(sourceText);
+    if (d.salaryMin != null && d.salaryMin >= 10000 && said.has(Math.round(d.salaryMin))) {
+      patch.salaryMin = d.salaryMin;
+      if (d.salaryMax != null && d.salaryMax >= d.salaryMin && said.has(Math.round(d.salaryMax))) patch.salaryMax = d.salaryMax;
+      if (d.currency && /^[A-Za-z]{3}$/.test(d.currency)) patch.currency = d.currency.toUpperCase();
+    }
+  }
+  if (d.goals?.length) {
+    const goals = d.goals.filter((g) => !heard.dealbreakers.some((x) => sameTopic(g, x)) && !/^no\b/i.test(g)).slice(0, 3);
+    if (goals.length) patch.goals = goals;
+  }
+  if (d.dealbreakers?.length && !heard.dealbreakers.length) {
+    const deals = d.dealbreakers.map((x) => x.trim().replace(/^(?:no|not|never|do not want|don'?t want)\s+(?:to\s+)?/i, '')).filter((x) => x.length > 1 && x.length <= 40).map((x) => `no ${x}`);
+    if (deals.length) patch.dealbreakers = [...new Set(deals)].slice(0, 8);
+  }
   if (d.openness) { patch.openness = d.openness; patch.opennessKnown = true; }
   return patch;
+}
+
+/** every amount the person actually wrote, as full numbers ("75k" and "75000" both give 75000) */
+function statedAmounts(text: string): Set<number> {
+  const out = new Set<number>();
+  for (const m of text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k\b|thousand\b)?/gi)) {
+    const n = Number(m[1].replace(/,/g, ''));
+    if (!Number.isFinite(n)) continue;
+    out.add(Math.round(m[2] ? n * 1000 : n));
+    if (n < 1000) out.add(Math.round(n * 1000));
+  }
+  return out;
 }
 
 const briefSchema = z.object({
