@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { User } from '../../../shared/types.ts';
-import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, pendingKey, requireUser, startSession } from '../auth.ts';
+import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, pendingKey, requireUser, startSession, userFromRequest } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { rateLimit } from '../auth.ts';
 import { config } from '../config.ts';
@@ -114,12 +114,26 @@ export function accountRoutes(db: Db): Hono<AuthEnv> {
     return c.json({ ok: true });
   });
 
-  r.post('/auth/resend-verification', requireUser(db), (c) => {
-    const u = c.get('user');
-    if (u.verified) return c.json({ ok: true, already: true });
-    if (!rateLimit(`resend:${u.id}`, 3, HOUR)) throw new HttpError(429, 'verification was already sent a few times, check your inbox and spam');
-    sendVerification(db, u);
-    return c.json({ ok: true });
+  // Signed in (no body): resend to yourself. Signed out ({ email }): the account cannot log in until it is confirmed, so this
+  // is the only way to get a new link. The answer never depends on whether the address has an account, is confirmed, or is
+  // pending, and nothing is sent when mail is not configured (the link would only go to the server log).
+  r.post('/auth/resend-verification', async (c) => {
+    const signedIn = userFromRequest(db, c);
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z.object({ email: z.string().max(200).optional() }).safeParse(raw);
+    const email = parsed.success ? parsed.data.email?.toLowerCase().trim() : undefined;
+    if (signedIn && !email) {
+      if (signedIn.verified) return c.json({ ok: true, already: true });
+      if (!rateLimit(`resend:${signedIn.id}`, 3, HOUR)) throw new HttpError(429, 'verification was already sent a few times, check your inbox and spam');
+      sendVerification(db, signedIn);
+      return c.json({ ok: true });
+    }
+    if (!email) throw new HttpError(400, 'email: required');
+    if (!mailEnabled()) throw new HttpError(400, 'this server does not send email, so there is nothing to resend');
+    if (!rateLimit(`resend:ip:${clientIp(c)}`, 20, HOUR) || !rateLimit(`resend:${email}`, 3, HOUR)) throw new HttpError(429, 'too many requests, try again later');
+    const u = db.get<{ id: string; email: string; name: string; role: string; verified_at: string | null }>('SELECT id, email, name, role, verified_at FROM users WHERE email = ?', email);
+    if (u && !u.verified_at) sendVerification(db, { id: u.id, email: u.email, name: u.name, role: u.role as User['role'], verified: false });
+    return c.json({ ok: true, message: 'If that address has an account waiting to be confirmed, a new link is on its way.' });
   });
 
   r.post('/me/password', requireUser(db), async (c) => {

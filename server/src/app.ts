@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
 import type { Role } from '../../shared/types.ts';
@@ -13,13 +14,18 @@ import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
 import { EMAIL_NOT_CONFIGURED, mailEnabled, mailMode } from './mailer.ts';
 import * as repo from './repo.ts';
+import { auditMiddleware, auditRoutes } from './audit.http.ts';
 import { accountRoutes, eraseUser, sendAlreadyRegistered, sendVerification } from './routes/account.ts';
 import { candidateRoutes } from './routes/candidate.ts';
+import { candidateToolRoutes } from './routes/candidate-tools.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
+import { adminQueueRoutes } from './routes/admin-queue.ts';
 import { exploreRoutes } from './routes/explore.ts';
+import { federationRoutes } from './routes/federation.ts';
 import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
 import { inviteRoutes } from './routes/invites.ts';
+import { mcpRoutes } from './routes/mcp.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { supplyRoutes } from './routes/supply.ts';
 import { isAdmin, registrationOpen } from './settings.ts';
@@ -30,6 +36,8 @@ const signup = z.object({
   email: z.email().max(200), name: z.string().min(1).max(80), password: z.string().min(8).max(200),
   role: z.enum(['candidate', 'company']),
 });
+
+export const MAX_BODY_BYTES = 1024 * 1024;
 
 /** The sitemap protocol allows 50,000 URLs a file; this server stops far earlier so one request stays cheap. */
 export const SITEMAP_MAX_URLS = 5000;
@@ -55,7 +63,10 @@ export function createApp(db: Db): Hono<AuthEnv> {
     return c.json({ error: 'internal error' }, 500);
   });
 
+  // Nothing in this API takes more than pasted text (a CV, a job description): refuse anything bigger before it is read into memory.
+  app.use('/api/*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: 'request body too large' }, 413) }));
   app.use('/api/*', requireJson);
+  app.use('/api/*', auditMiddleware(db)); // logs the automated decisions the routes below make (audit.http.ts)
   app.use('*', async (c, next) => {
     await next();
     c.header('x-content-type-options', 'nosniff');
@@ -115,7 +126,11 @@ export function createApp(db: Db): Hono<AuthEnv> {
 
   app.post('/api/auth/login', async (c) => {
     const b = await body(c, z.object({ email: z.string().max(200), password: z.string().max(200) }));
-    if (!rateLimit(`login:${b.email.toLowerCase()}`, 10, 900_000)) throw new HttpError(429, 'too many attempts, wait 15 minutes');
+    // Per (address, email): a stranger cannot lock someone out from another address. Per address and per account as wider nets
+    // for spraying many emails from one place, or one account from many places.
+    const ip = clientIp(c);
+    const email = b.email.toLowerCase();
+    if (!rateLimit(`login:${ip}:${email}`, 10, 900_000) || !rateLimit(`login:ip:${ip}`, 100, 900_000) || !rateLimit(`login:acct:${email}`, 60, 900_000)) throw new HttpError(429, 'too many attempts, wait 15 minutes');
     const user = findUserByLogin(db, b.email, b.password);
     // an address that signed up but has not confirmed yet answers exactly like a wrong password (see pendingKey)
     if (!user || (mailEnabled() && db.kvGet(pendingKey(user.id)))) {
@@ -133,6 +148,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.get('/api/me', (c) => c.json({ user: userFromRequest(db, c) }));
 
   app.route('/api', accountRoutes(db));
+  app.route('/api/humpty/tools', candidateToolRoutes(db)); // draft/read-only candidate tools (liveness, fit, tailor, pdf)
   app.route('/api/humpty', candidateRoutes(db)); // before humptyRoutes on purpose: its GET /matches and /intros take precedence
   app.route('/api/humpty', humptyRoutes(db));
   app.route('/api/humpty', exploreRoutes(db));
@@ -141,6 +157,10 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api/dumpty', hiringRoutes(db));
   app.route('/api', supplyRoutes(db));
   app.route('/api', settingsRoutes(db));
+  app.route('/api', adminQueueRoutes(db)); // admin review queue for refused domain claims
+  app.route('/api', auditRoutes(db)); // GET /api/me/decisions, export, chain check
+  app.route('/', federationRoutes(db)); // /.well-known/humpty-federation.json, /api/federation/*, /api/admin/federation/*
+  app.route('/api', mcpRoutes(db, app)); // /api/tokens (cookie auth) and /api/mcp (bearer token), see docs/MCP.md
 
   app.get('/api/outbox', requireUser(db), (c) => c.json({ emails: repo.outboxFor(db, c.get('user').id) }));
 

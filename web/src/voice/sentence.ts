@@ -29,8 +29,16 @@ export function cleanForSpeech(text: string): string {
   return /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : '';
 }
 
+/** Eager mode: the first chunk of a reply may end at a clause break (", ", "; ", ": ") once it is this long, so audio starts sooner. */
+const EAGER_MIN_CHARS = 45;
+const EAGER_CLAUSE = /[,;:] /g;
+
 export class SentenceSplitter {
   private buf = '';
+  private emitted = 0;
+
+  /** @param eagerFirst release the first chunk at a clause break instead of waiting for the end of the sentence */
+  constructor(private readonly eagerFirst = false) {}
 
   /** Feed a streamed chunk; returns the sentences that are now complete. */
   push(chunk: string): string[] {
@@ -48,6 +56,15 @@ export class SentenceSplitter {
       from = end;
     }
     this.buf = this.buf.slice(from);
+    if (this.eagerFirst && out.length === 0 && this.emitted === 0) {
+      EAGER_CLAUSE.lastIndex = 0;
+      for (let m = EAGER_CLAUSE.exec(this.buf); m !== null; m = EAGER_CLAUSE.exec(this.buf)) {
+        if (m.index + 1 < EAGER_MIN_CHARS) continue;
+        out.push(this.buf.slice(0, m.index + 1).trim());
+        this.buf = this.buf.slice(m.index + 1);
+        break;
+      }
+    }
     while (this.buf.length > MAX_SENTENCE_CHARS) {
       const head = this.buf.slice(0, MAX_SENTENCE_CHARS);
       const cut = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '), head.lastIndexOf(': '));
@@ -55,6 +72,7 @@ export class SentenceSplitter {
       out.push(this.buf.slice(0, at).trim());
       this.buf = this.buf.slice(at);
     }
+    this.emitted += out.length;
     return out;
   }
 
@@ -62,6 +80,7 @@ export class SentenceSplitter {
   flush(): string[] {
     const rest = this.buf.trim();
     this.buf = '';
+    if (rest) this.emitted++;
     return rest ? [rest] : [];
   }
 }

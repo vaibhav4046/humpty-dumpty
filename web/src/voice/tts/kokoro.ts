@@ -1,5 +1,6 @@
 /** Kokoro TTS: worker host + AudioContext playback backend with a level meter for lip-sync. */
 import { LevelMeter } from '../mic';
+import { gpuOptIn } from '../prefs';
 import { ProgressAggregator } from '../progress';
 import type { TtsBackend } from './pipeline';
 import type { KokoroRequest, KokoroResponse } from './protocol';
@@ -21,6 +22,8 @@ export class KokoroTts implements TtsBackend<AudioBuffer> {
   private source: AudioBufferSourceNode | null = null;
   private readonly meter: LevelMeter;
   private readonly voice: string;
+  /** Which backend the worker ended up on (set when ready). */
+  device: 'webgpu' | 'wasm' = 'wasm';
   onNotice: (message: string) => void = () => undefined;
 
   constructor(
@@ -46,7 +49,7 @@ export class KokoroTts implements TtsBackend<AudioBuffer> {
         resolve();
       };
       this.onLoadError = reject;
-      this.post({ type: 'init', preferWebGpu: typeof navigator !== 'undefined' && 'gpu' in navigator });
+      this.post({ type: 'init', preferWebGpu: gpuOptIn() && typeof navigator !== 'undefined' && 'gpu' in navigator });
     });
   }
 
@@ -120,6 +123,7 @@ export class KokoroTts implements TtsBackend<AudioBuffer> {
         break;
       case 'ready':
         this.loaded = true;
+        this.device = msg.device;
         this.onReady?.();
         this.onReady = this.onLoadError = null;
         break;

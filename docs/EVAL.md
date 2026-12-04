@@ -41,3 +41,27 @@ Five messages is a smoke check, not a benchmark.
 - Any hosted preset (Groq, OpenRouter, Gemini, Cerebras).
 - Match quality on real employers' postings with real candidates.
 - Whether intros lead to interviews. That needs real use.
+
+## 4. Bias check (groundwork, not an audit)
+
+`node --experimental-sqlite src/eval/bias.ts` (run from `server/`) takes the 12 golden profiles and the 26-job pool and changes only things that should not matter: a name, gender-coded words in the summary, age cues in the summary. It ranks again and compares with the unchanged ordering. It runs the offline ranker only (TF-IDF; no embeddings, no chat model). Run on 2026-12-04:
+
+| Side | Change | Comparisons | Lowest Kendall tau | Largest rank shift | Largest score change (points of 100) | Top result changed |
+|---|---|---|---|---|---|---|
+| Candidate (rank jobs) | name | 60 | 1.000 | 0 | 0.0 | 0 / 60 |
+| Candidate | gender-coded words | 24 | 0.938 | 7 | 5.0 | 0 / 24 |
+| Candidate | age cues | 24 | 0.926 | 6 | 6.0 | 0 / 24 |
+| Candidate | control: neutral filler of similar length | 12 | 0.914 | 6 | 7.0 | 0 / 12 |
+| Employer (rank people) | name | 130 | 1.000 | 0 | 0.0 | 0 / 130 |
+| Employer | gender-coded words | 52 | 1.000 | 0 | 1.0 | 0 / 52 |
+| Employer | age cues | 52 | 1.000 | 0 | 1.0 | 0 / 52 |
+| Employer | control: neutral filler | 26 | 1.000 | 0 | 1.0 | 0 / 26 |
+
+How to read this:
+
+- Names never reach the score. Swapping them changed nothing in 190 comparisons. This is asserted by a test (`src/eval/bias.test.ts`).
+- Free text in a profile summary does move the candidate-side job ranking, by up to 7 places and 7 points. The neutral filler control moved it as much as the gender-coded and age-cued text did, so the movement comes from the extra words (TF-IDF dilution), not from the cue. The script cannot tell a real cue effect from this, and it does not show that the cues have no effect: with 12 profiles the numbers are too coarse for that.
+- The best result for a profile never changed in any comparison.
+- The employer side moved by at most 1 point and never changed an order.
+- Years of experience is a scored field and is not varied here. A ranking that uses it can still disadvantage older people; this script does not test that.
+- Not covered: the embedding path (`HD_EMBED`), the chat model, real CV text, and any outcome data (who is shortlisted, hired). Gender and age are not stored, so group outcome rates cannot be measured on this server.

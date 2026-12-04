@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VoiceEngine } from './engine';
-import type { VoiceOptions, VoiceState } from './types';
+import type { VoiceCapabilities, VoiceNotice, VoiceOptions, VoiceState } from './types';
 
 export interface VoiceHandlers {
   /** Final text of one completed user turn. */
   onTranscript(text: string): void;
   onInterim?(text: string): void;
-  /** Called for fatal and non-fatal errors (fallbacks included), in addition to `error` state. */
+  /** Unexpected failure, in addition to `error` state. */
   onError?(e: Error): void;
+  /** Non-fatal problem or fallback (mic blocked, model download failed, ...), in addition to `notices` state. */
+  onNotice?(n: VoiceNotice): void;
 }
 
 export interface UseVoice {
@@ -20,8 +22,15 @@ export interface UseVoice {
   speak(text: string | AsyncIterable<string>): Promise<void>;
   interrupt(): void;
   setThinking(on: boolean): void;
-  /** Most recent error (cleared on start). */
+  /** Most recent unexpected error (cleared on start). */
   error: Error | null;
+  /** Fallbacks and warnings from the current session, oldest first (cleared on start). */
+  notices: VoiceNotice[];
+  /** What is actually live after fallbacks; null until start() finishes. */
+  capabilities: VoiceCapabilities | null;
+  /** Push-to-talk: while muted the mic delivers silence. */
+  micMuted: boolean;
+  setMicMuted(muted: boolean): void;
 }
 
 const LEVEL_STEP = 0.03;
@@ -32,6 +41,10 @@ export function useVoice(opts: VoiceOptions, handlers: VoiceHandlers): UseVoice 
   const [speakLevel, setSpeakLevel] = useState(0);
   const [progress, setProgress] = useState<UseVoice['progress']>(null);
   const [error, setError] = useState<Error | null>(null);
+  const [notices, setNotices] = useState<VoiceNotice[]>([]);
+  const [capabilities, setCapabilities] = useState<VoiceCapabilities | null>(null);
+  const [micMuted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
 
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
@@ -51,6 +64,7 @@ export function useVoice(opts: VoiceOptions, handlers: VoiceHandlers): UseVoice 
         if (s === 'idle') {
           setMicLevel(0);
           setSpeakLevel(0);
+          setCapabilities(null);
         }
       },
       onInterim: (t) => handlersRef.current.onInterim?.(t),
@@ -58,17 +72,24 @@ export function useVoice(opts: VoiceOptions, handlers: VoiceHandlers): UseVoice 
       onMicLevel: (v) => setMicLevel((prev) => (Math.abs(prev - v) >= LEVEL_STEP || v === 0 ? v : prev)),
       onSpeakLevel: (v) => setSpeakLevel((prev) => (Math.abs(prev - v) >= LEVEL_STEP || v === 0 ? v : prev)),
       onProgress: (label, pct) => setProgress({ label, pct }),
+      onNotice: (n) => {
+        setNotices((prev) => (prev.some((p) => p.message === n.message) ? prev : [...prev, n]));
+        handlersRef.current.onNotice?.(n);
+      },
+      onCapabilities: setCapabilities,
       onError: (e) => {
         setError(e);
         handlersRef.current.onError?.(e);
       },
     });
+    engine.setMicMuted(mutedRef.current);
     engineRef.current = { engine, key };
     return engine;
   }, []);
 
   const start = useCallback(async () => {
     setError(null);
+    setNotices([]);
     try {
       await getEngine().start();
     } catch {
@@ -79,6 +100,12 @@ export function useVoice(opts: VoiceOptions, handlers: VoiceHandlers): UseVoice 
   const stop = useCallback(() => {
     engineRef.current?.engine.stop();
     setProgress(null);
+  }, []);
+
+  const setMicMuted = useCallback((muted: boolean) => {
+    mutedRef.current = muted;
+    setMuted(muted);
+    engineRef.current?.engine.setMicMuted(muted);
   }, []);
 
   useEffect(
@@ -96,12 +123,16 @@ export function useVoice(opts: VoiceOptions, handlers: VoiceHandlers): UseVoice 
       speakLevel,
       progress,
       error,
+      notices,
+      capabilities,
+      micMuted,
+      setMicMuted,
       start,
       stop,
       speak: (text) => getEngine().speak(text),
       interrupt: () => engineRef.current?.engine.interrupt(),
       setThinking: (on) => engineRef.current?.engine.setThinking(on),
     }),
-    [state, micLevel, speakLevel, progress, error, start, stop, getEngine],
+    [state, micLevel, speakLevel, progress, error, notices, capabilities, micMuted, setMicMuted, start, stop, getEngine],
   );
 }

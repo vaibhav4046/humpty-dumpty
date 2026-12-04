@@ -102,8 +102,22 @@ export const requireJson: MiddlewareHandler = async (c, next) => {
 };
 
 const attempts = new Map<string, { n: number; reset: number }>();
+const SWEEP_AT = 10_000; // keys are attacker-chosen (an email, an IP), so the table must not grow without bound
+const HARD_CAP = 100_000;
+let sweepAt = SWEEP_AT;
+function trimAttempts(now: number): void {
+  if (attempts.size < sweepAt) return;
+  for (const [k, v] of attempts) if (v.reset < now) attempts.delete(k);
+  // still flooded with live keys: drop the oldest ones (Map keeps insertion order) rather than run out of memory
+  if (attempts.size >= HARD_CAP) for (const k of [...attempts.keys()].slice(0, attempts.size - HARD_CAP + 20_000)) attempts.delete(k);
+  // next sweep only after the table has grown a bit, so a flood costs O(1) amortised per call instead of a full scan each time
+  sweepAt = Math.min(HARD_CAP, Math.max(SWEEP_AT, attempts.size + 5_000));
+}
+/** For tests and diagnostics. */
+export const rateLimitTableSize = (): number => attempts.size;
 export function rateLimit(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
+  trimAttempts(now);
   const a = attempts.get(key);
   if (!a || a.reset < now) { attempts.set(key, { n: 1, reset: now + windowMs }); return true; }
   a.n++;

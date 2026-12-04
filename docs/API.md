@@ -26,7 +26,7 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 |---|---|---|
 | `POST /auth/forgot`, `POST /auth/reset` | public | emailed one-time link (valid 1 hour); without mail the link is in the server log |
 | `POST /auth/verify` | public | confirm email with the token (valid 24 hours) |
-| `POST /auth/resend-verification` | user | send a new confirmation link |
+| `POST /auth/resend-verification` | public or user | signed out: `{ email }`, 3 an hour per address and 20 per IP, same answer whether or not the address exists or is already confirmed, `400` when the server has no mail. Signed in, with no body: resend to yourself |
 | `POST /me/password` | user | change password; other devices are signed out |
 | `GET /me/export` | user | everything held about the account as one JSON file |
 | `DELETE /me` | user | hard delete; body `{ password }` |
@@ -122,6 +122,20 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 
 `GET /api/public/invites/:token` returns `{ company, boardIds }`, where `boardIds` are `provider:token` ids to pre-select in the claim flow (empty when the company only has directly listed roles). Reading does not use the invite up. It is used up when a company account adopts one of those boards with `POST /api/boards/adopt { provider, token, domain, invite }`, and it expires after 14 days.
 
+## Access tokens and MCP (`/api/tokens`, `/api/mcp`)
+
+Setup, tool list and security notes: [MCP.md](MCP.md).
+
+| Method and path | Access | What it does |
+|---|---|---|
+| `GET /tokens` | user (session cookie only) | `{ tokens: [{ id, role, name, hint, createdAt, expiresAt, lastUsedAt }] }`. Never contains a token or its hash |
+| `POST /tokens` | user (session cookie only) | `{ name (1-60), expiresInDays? (1-365) }` returns `{ token: "hdp_...", id, name, hint, role, createdAt, expiresAt, lastUsedAt, note }`. **The token is shown once**; only its sha-256 is stored. 20 creations an hour, at most 10 live tokens per user (`409`) |
+| `DELETE /tokens/:id` | user (session cookie only) | revoke; takes effect on the next request. `404` for an unknown id or someone else's |
+| `POST /mcp` | bearer token | MCP streamable HTTP (JSON-RPC 2.0), stateless: no session id, each POST is answered with JSON. Header `Authorization: Bearer hdp_...`. `401` for a missing, unknown, expired or revoked token (with `WWW-Authenticate: Bearer`), `429` after 120 calls a minute per token or 30 failed attempts a minute per IP. Candidate tokens get the Humpty tools, company tokens the Dumpty tools |
+| `GET /mcp`, `DELETE /mcp` | n/a | `405` (`Allow: POST`): the server offers no server-initiated stream and has no session to close, which the MCP spec permits |
+
+A token is not a session: it is refused on every other `/api` route, including `/api/tokens`.
+
 ## Sitemap and robots (not under `/api`)
 
 - `GET /sitemap.xml`: `/`, `/jobs`, one `/jobs?q=<company>` per company with public roles and one `/jobs/<id>` per public role, all on `HD_PUBLIC_URL`. Only open, employer-sourced roles (never demo or aggregator rows). At most 5000 URLs.
@@ -136,3 +150,20 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 - Claim verify returns `reason` and `note` on failure; DNS lookups time out at 5 s each and the whole check at 10 s (`dns_timeout`, `timeout`).
 - `/feed` items can carry `exploration: true`.
 - `HiringBrief.remoteOk`: "Leeds or remote" is stored as hybrid with `remoteOk`.
+
+## Candidate tools: open check, fit advice, tailored CV (`/api/humpty/tools/*`, candidate)
+
+Everything here is a read or a draft. **Nothing is applied for, saved, emailed or submitted for you**, and no endpoint sends a message. All four are `POST` with a JSON body, need a signed-in candidate (`401` signed out, `403` for a company account) and answer `404` for an unknown `jobId`.
+
+| Path | Body | Answer |
+|---|---|---|
+| `/tools/liveness` | `{ jobId }` or `{ url }` (exactly one, else `400`; `url` must be http(s)) | `{ state: "open"\|"closed"\|"unknown", confidence: "strong"\|"weak"\|"none", method: "ats-api"\|"ats-board"\|"http"\|"none", evidence: string[], url, jobId, checkedAt, cached, notice }` |
+| `/tools/fit` | `{ jobId }` | `{ jobId, score: 1..5, matcherScore: 0..100, advice: "apply"\|"stretch"\|"skip", headline, reasons: { for[], against[] }, facts: { skills: {have[], missing[]}, seniority: {job, you, stepsAbove}, pay: {job, yourMin, shortfallPct, stated}, place: {jobLocation, jobMode, yourLocation, yourMode, fits}, dealbreaker, hidden }, notice }` |
+| `/tools/tailor` | `{ jobId, cvText? }` (`cvText` up to 30000 characters) | `{ jobId, job, cv, coverLetter, matchedSkills[], notOnYourProfile[], usedCvText, injectionWarning, llm: {requested, used, removed[]}, checker: { removed[] }, draftOnly: true, notice }` |
+| `/tools/pdf` | `{ jobId, document: "cv"\|"cover-letter", cvText? }` | `application/pdf` bytes, `content-disposition: attachment`, header `x-humpty-draft: true` |
+
+**Liveness.** Only a known job or a public http(s) address is ever contacted: the SSRF guard runs before every request and every redirect hop, and a private or loopback address answers `unknown` without a request. Order of evidence: the provider's own endpoint or public board feed (Greenhouse, Lever, SmartRecruiters, Recruitee, Ashby: `strong`), then HTTP status, redirect and page wording (`weak`, after reading the site's `robots.txt`). A sign-in redirect, `401` or `403` is `unknown`; nothing behind a login is read and no cookie is sent. A `404`/`410` from a provider is `closed`; a timeout, `429` or `5xx` is `unknown`, never `closed`. Cached 6 hours (15 minutes for `unknown`). Limits: 30 checks per 10 minutes, and 10 `url` checks an hour (`429`).
+
+**Fit.** The score is the existing matcher's (`matchJobs`, the same one behind `/matches`, with your votes and learned weights); `score` is that 0..100 mapped to 1..5 (82 / 68 / 52 / 40). `advice` is `skip` when a dealbreaker or the matcher's hard rules apply, `stretch` for a role two or more levels above you or with missing must-have skills, `apply` otherwise. Deterministic, no model needed. 60 a 10 minutes.
+
+**Tailor and PDF.** The draft is built from your stored profile (title, employers, periods, skills, education, leadership evidence) and, if you paste it for this request, your CV text (used once, never stored). The job only changes the order and emphasis. A fabrication checker (`server/src/tailor.check.ts`) requires every number, name (employer, school, place), skill, job-title word and claim word ("led", "PhD", "award") in the output to be present in that source; if a configured model writes the letter, any sentence that fails is removed and listed in `llm.removed`. Job text is treated as data: instruction-shaped wording sets `injectionWarning` and is never obeyed. `notOnYourProfile` lists job skills you do not have; nothing about them is added. Pay, goals and dealbreakers are never used as claims. `400` if the profile has no experience or skills yet. `tailor` and `pdf` share 20 drafts an hour (`429`). The PDF is a plain text-only PDF 1.4 (Helvetica, A4); characters outside Latin-1 print as `?`.

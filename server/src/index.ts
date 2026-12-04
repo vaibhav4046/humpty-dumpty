@@ -5,6 +5,7 @@ import { backupAndUpload, restoreIfMissing } from './backup.ts';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
 import { startAutopilot } from './autopilot.ts';
+import { startFederation } from './federation.intro.ts';
 import { startJobScanner } from './ingest.ts';
 import { REPROBE_MS, probeLlm, startupWarnings, warmUp } from './llm.ts';
 import { deliverPending, mailMode } from './mailer.ts';
@@ -48,6 +49,7 @@ if (mailMode() !== 'none') {
 }
 timers.push(setInterval(() => purgeExpired(db), 3600_000));
 timers.push(...startAutopilot(db, log));
+timers.push(...startFederation(db, log)); // key pair on first boot, scheduled pulls from peers
 if (config.backupEveryHours > 0) {
   timers.push(setInterval(() => void backupAndUpload(db).then((r) => log(`backup: ${r.file}${r.remote ? (r.remote.ok ? ' (uploaded)' : ` (upload failed: ${r.remote.error})`) : ''}`)).catch((e) => log(`backup failed: ${String(e)}`)), config.backupEveryHours * 3600_000));
 }

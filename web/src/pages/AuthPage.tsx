@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { EmailNotice } from '../components/chrome/EmailNotice';
+import { emailConfigured } from '../components/chrome/status';
+import { useHealth } from '../hooks/useHealth';
+import { api } from '../api';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
@@ -19,9 +22,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resent, setResent] = useState('');
+  const mailOn = emailConfigured(useHealth()) === true;
 
   // an invited employer (see /join) carries the invite in localStorage (the email-confirm link opens a new tab, which would lose sessionStorage) and lands on the claim screen
   if (user) return <Navigate to={afterAuthPath(user.role, !!readInvite(window.localStorage))} replace />;
+
+  const resend = async () => {
+    setResent('');
+    try { setResent((await api.resendConfirmation(email)).message); } catch (err) { setResent(err instanceof Error ? err.message : 'something went wrong'); }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,6 +70,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           {notice && <p role="status" className="small">{notice}</p>}
           {error && <p className="err" role="alert">{error}</p>}
           <PixelButton type="submit" loading={busy}>{mode === 'login' ? 'Log in' : 'Create account'}</PixelButton>
+          {mode === 'login' && mailOn && (
+            <div className="stack">
+              <p className="small muted">No confirmation email yet? Type your email above, then ask for a new link.</p>
+              <PixelButton type="button" variant="secondary" size="sm" disabled={!email.includes('@')} onClick={() => void resend()}>Resend confirmation email</PixelButton>
+              {resent && <p role="status" className="small">{resent}</p>}
+            </div>
+          )}
           <p className="small muted">
             {mode === 'login' ? <>New here? <Link to="/signup">Create an account</Link> · <Link to="/forgot">Forgot password?</Link></> : <>Have an account? <Link to="/login">Log in</Link></>}
           </p>

@@ -40,6 +40,24 @@ describe('SentenceSplitter', () => {
   });
 });
 
+describe('SentenceSplitter eagerFirst', () => {
+  const text = 'Thanks for telling me about your last role at the logistics firm, and what you would like to do next. Then more.';
+  it('releases the first chunk at a clause break so audio can start sooner', () => {
+    const s = new SentenceSplitter(true);
+    expect(s.push(text.slice(0, 60))).toEqual([]); // no clause break yet
+    expect(s.push(text.slice(60, 75))).toEqual(['Thanks for telling me about your last role at the logistics firm,']);
+    expect(s.push(text.slice(75))).toEqual(['and what you would like to do next.']);
+  });
+  it('does nothing special for short first clauses or after the first chunk', () => {
+    const s = new SentenceSplitter(true);
+    expect(s.push('Sure, I can help with that, but first tell me more. ')).toEqual(['Sure, I can help with that, but first tell me more.']);
+    expect(s.push('One more thing, okay, and a long second clause that goes on and on for quite a while, yes ')).toEqual([]);
+  });
+  it('is off by default', () => {
+    expect(new SentenceSplitter().push(text.slice(0, 80))).toEqual([]);
+  });
+});
+
 describe('cleanForSpeech', () => {
   it('removes markdown, links, code and emoji', () => {
     expect(cleanForSpeech('**Bold** and [a link](http://x.y) `code` \u{1F600}')).toBe('Bold and a link code');

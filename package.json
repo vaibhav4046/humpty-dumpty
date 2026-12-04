@@ -5,15 +5,24 @@
   "description": "Humpty & Dumpty: open-source two-sided AI career/hiring agents, in pixel world.",
   "license": "MIT",
   "type": "module",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
     "build": "npm run build -w web",
-    "start": "npm run start -w server",
+    "start": "node scripts/humpty.mjs",
     "test": "npm test -w server && npm test -w web",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "start:server": "npm run start -w server"
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "humpty-dumpty": "scripts/humpty.mjs"
+  }
 }

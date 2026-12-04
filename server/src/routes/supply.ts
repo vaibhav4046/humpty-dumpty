@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { fileReview, isApproved, reasonFor } from '../claims.review.ts';
 import { ClaimError, domainFitsCompany, ensureCompany, rememberAdoption, startClaim, verifyClaim } from '../claims.ts';
 import type { ClaimDeps } from '../claims.ts';
 import { clientIp, rateLimit, requireUser } from '../auth.ts';
@@ -91,7 +92,12 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
     if (!boardSource(`${b.provider}:${b.token}`)) throw new HttpError(400, 'that provider or board token is not supported');
     const preview = await previewBoard(supplyDeps.polite, b.provider, b.token);
     if (!preview) throw new HttpError(400, 'that board did not answer, so it was not added');
-    if (!domainFitsCompany(b.domain, preview.company, b.token)) throw new HttpError(400, `${b.domain} does not look like ${preview.company}'s own domain, so these roles cannot be tied to it. Use the company's main domain.`);
+    if (!domainFitsCompany(b.domain, preview.company, b.token) && !isApproved(db, user.id, b.provider, b.token, b.domain)) {
+      // not just an error: the refused pair goes to the admin's review queue (claims.review.ts); once approved, adopting it again passes this check
+      const review = fileReview(db, { userId: user.id, provider: b.provider, token: b.token, domain: b.domain, company: preview.company, reason: reasonFor(b.domain, preview.company) });
+      const next = review.status === 'rejected' ? 'The server admin looked at it and did not approve it.' : 'It was sent to the server admin for review; you will get an email when it is decided.';
+      return c.json({ error: `${b.domain} does not look like ${preview.company}'s own domain, so these roles cannot be tied to it. Use the company's main domain. ${next}`, reviewId: review.id, reviewStatus: review.status }, 400);
+    }
     const company = await claimGuard(() => ensureCompany(db, { domain: b.domain, name: preview.company, boardId: `${b.provider}:${b.token}` }));
     registerBoard(db, { provider: b.provider, token: b.token, company: preview.company, domain: company.domain }, 'owner');
     rememberAdoption(db, user.id, `${b.provider}:${b.token}`);

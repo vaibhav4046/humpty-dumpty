@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { draftPitch } from './brain/brief.ts';
 import { embed } from './embed.ts';
 import { logSignal, learnedAdjust } from './learn.ts';
+import { isPrivateIp } from './netguard.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
 import { getUserSettings } from './settings.ts';
@@ -14,20 +15,13 @@ import { hash32, joinList } from './text.ts';
 
 // ---------------- webhooks (SSRF-guarded) ----------------
 
-function isPrivateIp(ip: string): boolean {
-  if (ip === '::1' || ip.startsWith('fe80') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
-  const m = ip.replace(/^::ffff:/, '').split('.').map(Number);
-  if (m.length !== 4) return false;
-  const [a, b] = m;
-  return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-}
-
 export async function isPublicHttpUrl(raw: string): Promise<boolean> {
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-    if (isIP(u.hostname)) return !isPrivateIp(u.hostname);
-    const addrs = await lookup(u.hostname, { all: true });
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    if (isIP(host)) return !isPrivateIp(host);
+    const addrs = await lookup(host, { all: true });
     return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a.address));
   } catch {
     return false;
@@ -42,7 +36,7 @@ export async function fireWebhooks(db: Db, ownerId: string, event: string, paylo
       try {
         if (!(await isPublicHttpUrl(h.url))) return;
         const sig = createHmac('sha256', h.secret).update(body).digest('hex');
-        await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event }, body, signal: AbortSignal.timeout(5000) });
+        await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) }); // never follow a redirect: it would skip the check above
       } catch {
         /* best-effort delivery */
       }
@@ -51,7 +45,7 @@ export async function fireWebhooks(db: Db, ownerId: string, event: string, paylo
   if (config.slackWebhook) {
     try {
       if (await isPublicHttpUrl(config.slackWebhook)) {
-        await fetch(config.slackWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Humpty & Dumpty: ${event}` }), signal: AbortSignal.timeout(5000) });
+        await fetch(config.slackWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Humpty & Dumpty: ${event}` }), redirect: 'manual', signal: AbortSignal.timeout(5000) });
       }
     } catch {
       /* best-effort */

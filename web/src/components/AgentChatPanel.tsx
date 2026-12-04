@@ -5,8 +5,9 @@ import { Sprite } from '../pixel';
 import type { SpriteState } from '../pixel';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
-import { useVoice } from '../voice';
+import { loadKokoroPref, loadLocalModelsPref, saveKokoroPref, saveLocalModelsPref, useVoice } from '../voice';
 import type { VoiceState } from '../voice';
+import { VoiceControls } from '../voice/ui/VoiceControls';
 import { useAgentChat } from '../hooks/useAgentChat';
 import '../styles/candidate.css';
 
@@ -43,8 +44,14 @@ export interface AgentChatPanelProps {
 export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent, onReplyDone, belowLog }: AgentChatPanelProps) {
   const [draft, setDraft] = useState('');
   const [interim, setInterim] = useState('');
-  const [stt, setStt] = useState<'whisper' | 'browser'>('browser');
-  const [tts, setTts] = useState<'browser' | 'kokoro'>('browser');
+  // On-device Whisper by default (falls back to the browser's speech recognition, then to typing); Kokoro is an opt-in upgrade
+  // (it was slower than real time on the one machine measured, docs/VOICE.md). Both choices are remembered on this device.
+  const [localModels, setLocalModels] = useState(loadLocalModelsPref);
+  const [kokoroVoice, setKokoroVoice] = useState(loadKokoroPref);
+  const stt = localModels ? 'whisper' : 'browser';
+  const tts = kokoroVoice ? 'kokoro' : 'browser';
+  const changeLocalModels = (on: boolean) => { setLocalModels(on); saveLocalModelsPref(on); };
+  const changeKokoroVoice = (on: boolean) => { setKokoroVoice(on); saveKokoroPref(on); };
   const logRef = useRef<HTMLDivElement>(null);
   const voiceActive = useRef(false);
   const sendRef = useRef<(t: string) => Promise<void>>(async () => undefined);
@@ -87,10 +94,10 @@ export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent
     <div className="chat">
       <div className="chat__stage">
         <Sprite who={who} scale={5} state={spriteFor(voice.state, chat.streaming)} mouth={voice.speakLevel} label={name} />
-        <div className="chat__status" aria-live="polite">{STATE_LABEL[voice.state]}</div>
+        <div className="chat__status" role="status" data-state={voice.state}>{STATE_LABEL[voice.state]}</div>
       </div>
 
-      <div className="chat__log" ref={logRef} role="log" aria-live="polite" aria-label={`Conversation with ${name}`}>
+      <div className="chat__log" ref={logRef} role="log" aria-live="polite" aria-busy={chat.streaming} aria-label={`Conversation with ${name}`}>
         {chat.messages.map((m) => (
           <div key={m.id} className={`px-bubble-row${m.role === 'user' ? ' px-bubble-row--user' : ''}`}>
             <div className={`px-bubble px-bubble--${m.role}`}>
@@ -110,26 +117,7 @@ export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent
         <PixelButton type="submit" loading={chat.streaming && !voice.speakLevel}>Send</PixelButton>
       </form>
 
-      <div className="chat__voice">
-        <PixelButton size="sm" variant={talking ? 'danger' : 'secondary'} onClick={() => (talking ? voice.stop() : void voice.start())} aria-pressed={talking}>
-          {talking ? 'Stop talking' : 'Talk to ' + name}
-        </PixelButton>
-        <label className="small">Ears&nbsp;
-          <select value={stt} disabled={talking} onChange={(e) => setStt(e.target.value as 'whisper' | 'browser')}>
-            <option value="browser">Browser (fast)</option>
-            <option value="whisper">Whisper (private, local)</option>
-          </select>
-        </label>
-        <label className="small">Voice&nbsp;
-          <select value={tts} disabled={talking} onChange={(e) => setTts(e.target.value as 'browser' | 'kokoro')}>
-            <option value="browser">Browser</option>
-            <option value="kokoro">Kokoro (local model)</option>
-          </select>
-        </label>
-        {talking && <span className="mic-level" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={1} aria-valuenow={voice.micLevel}><i style={{ width: `${Math.round(voice.micLevel * 100)}%` }} /></span>}
-        {voice.progress && <span className="small">{voice.progress.label} {Math.round(voice.progress.pct)}%</span>}
-        {voice.error && <span className="err">{voice.error.message}</span>}
-      </div>
+      <VoiceControls voice={voice} name={name} localModels={localModels} onLocalModelsChange={changeLocalModels} kokoroVoice={kokoroVoice} onKokoroVoiceChange={changeKokoroVoice} />
     </div>
   );
 }

@@ -2,10 +2,13 @@
 
 export interface MicSession {
   stream: MediaStream;
+  /** The engine's AudioContext (the mic does not own it). */
   context: AudioContext;
   /** True when the browser reports echo cancellation is actually active on the track. */
   aec: boolean;
-  /** Stop tracks and close the context. Idempotent. */
+  /** Mute or unmute the capture (push-to-talk). A muted track delivers silence. */
+  setMuted(muted: boolean): void;
+  /** Stop the tracks. Idempotent. */
   close(): void;
 }
 
@@ -13,22 +16,23 @@ const MIC_CONSTRAINTS: MediaStreamConstraints = {
   audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
 };
 
-export async function openMic(): Promise<MicSession> {
+/** Ask for the microphone and wire it to `context`. Rejects with the browser's own DOMException (see errors.ts). */
+export async function openMic(context: AudioContext): Promise<MicSession> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no microphone access (getUserMedia).');
   const stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-  const context = new AudioContext();
-  if (context.state === 'suspended') await context.resume().catch(() => undefined);
   const aec = stream.getAudioTracks()[0]?.getSettings().echoCancellation === true;
   let closed = false;
   return {
     stream,
     context,
     aec,
+    setMuted(muted) {
+      stream.getAudioTracks().forEach((t) => (t.enabled = !muted));
+    },
     close() {
       if (closed) return;
       closed = true;
       stream.getTracks().forEach((t) => t.stop());
-      void context.close().catch(() => undefined);
     },
   };
 }

@@ -1,6 +1,7 @@
 /** Host side of the Whisper worker: load with progress, transcribe VAD segments, clean teardown. */
 import { ProgressAggregator } from '../progress';
 import { dbg } from '../logger';
+import { gpuOptIn } from '../prefs';
 import type { WhisperRequest, WhisperResponse } from './protocol';
 
 export interface WhisperInfo {
@@ -37,7 +38,7 @@ export class WhisperStt {
         resolve(info);
       };
       this.onLoadError = reject;
-      const preferWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+      const preferWebGpu = gpuOptIn() && typeof navigator !== 'undefined' && 'gpu' in navigator;
       this.post({ type: 'init', preferWebGpu });
     });
   }

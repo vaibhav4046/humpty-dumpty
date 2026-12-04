@@ -182,6 +182,8 @@ or set `HD_BACKUP_HOURS=24` to do it automatically. Copy the folder off the mach
 - at boot, **only if `humpty.db` is missing or empty**, the server downloads the object, checks it is a healthy SQLite file, and restores it before opening the database. An existing database is never overwritten;
 - the URL and token are never logged; errors say only "HTTP 401" or a network code.
 
+A step-by-step setup with a free Cloudflare Worker + KV as that URL, and a Render free blueprint around it, is in [FREE-HOSTING.md](FREE-HOSTING.md) (the Worker is in `deploy/cloudflare-backup/`).
+
 **This is not a replacement for real backups.** It is one object overwritten each time (no history unless your bucket is versioned), changes since the last upload are lost, the whole file is held in memory, and the file is protected only by transport encryption and your bucket's access control. Restore on boot was run against a local fake storage server, never against S3 or a real host.
 
 ## 8. People's rights

@@ -6,6 +6,7 @@ import { DemoBadge } from '../../components/chrome/DemoBadge';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelTag } from '../../pixel/ui/PixelTag';
 import '../../styles/candidate.css';
+import { ApplyTools } from './ApplyTools';
 import { changeLine, formatDay } from './exploreFilters';
 import { formatRange, safeHttpUrl } from './exploreUtils';
 
@@ -101,6 +102,7 @@ export function RolePane({ id, tracked, onClose, onPass, onToggleTrack, onOpen }
       </dl>
       {direct && apply !== 'done' && <p className="small muted">Applying shares your Humpty profile summary and your email with {j.company}. Nothing is sent until you press the button.</p>}
       {applyError && <p className="err" role="alert">{applyError}</p>}
+      {!isDemo && <ApplyTools jobId={j.id} />}
       <div className="chips">{j.skills.map((s) => <PixelTag key={s} tone="info">{s}</PixelTag>)}</div>
       <div className="xp__desc">{j.description}</div>
       {similar.length > 0 && (

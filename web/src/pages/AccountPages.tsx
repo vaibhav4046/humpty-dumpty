@@ -10,6 +10,7 @@ import { useHealth } from '../hooks/useHealth';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
+import { McpConnectPanel } from './McpConnect';
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : 'something went wrong');
 
@@ -157,6 +158,8 @@ export function AccountPage() {
       </PixelPanel>
 
       <ChangePasswordPanel />
+
+      <McpConnectPanel />
 
       <PixelPanel title="Your data" tone="glass">
         <p className="small">Download everything this service holds about you as one JSON file: profile, tracker, votes, intros, messages, emails{user.role === 'company' ? ', roles and pipelines' : ''}.</p>

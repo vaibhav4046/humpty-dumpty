@@ -1,33 +1,97 @@
 # Humpty & Dumpty
 
-An open-source, self-hostable, two-sided AI hiring marketplace in pixel-art style.
-**Humpty** is the candidate's agent. **Dumpty** is the hiring manager's agent. They match people and roles. Nobody is contacted until the candidate says yes.
+**Open-source hiring network with an AI agent on both sides. Free, self-hosted, consent-first.**
 
-This is an independent re-creation inspired by public descriptions of Jack & Jill. It is not affiliated with them. No proprietary code or assets were used. See [What was and was not reverse-engineered](#what-was-and-was-not-reverse-engineered).
+Independent project inspired by public descriptions of Jack & Jill. Not affiliated with them. MIT licensed.
 
-## Run it
+## In 30 seconds
+
+Most open-source job-search tools help only the candidate: score a posting, tailor a CV. This one also has the employer side, and it connects the two only with consent.
+
+- **Humpty** is the candidate's agent. It interviews you by text or voice and builds a profile you can see and edit.
+- **Dumpty** is the hiring manager's agent. It helps write a role brief and ranks candidates best-first, blind by default.
+- They match people and roles. **Nobody is contacted until the candidate says yes**, and before that they see exactly what would be shared and what would not.
+- One Node process and one SQLite file. No account anywhere. It runs on your machine, and the model is your choice (a local one, a hosted one, or the built-in rules brain with no model at all).
+
+## What it will not do
+
+- **No auto-submit.** It never applies to a job for you.
+- **No outreach without a yes.** Nothing is sent to a candidate or an employer on someone's behalf. An intro goes out only after the candidate accepts it.
+- **No phone-home.** There is no telemetry and no central server. The only outbound requests are the ones you turn on: public job boards, a model server you point it at, mail you configure, and the optional backup URL.
+- **No invented facts.** Pay you did not state is never made up. An estimate is labelled and needs at least 3 similar postings.
+- **No claim that it beats anything.** The numbers below are all it has measured, and they are small.
+
+## What has been measured
+
+From [docs/EVAL.md](docs/EVAL.md), run on the author's laptop on 2026-12-04. No human judged match quality.
+
+| What | Result |
+|---|---|
+| Ranking, 26-job pool, 12 profiles, first machine-drafted labels | mean NDCG@5 0.966, mean precision@3 0.667 |
+| Same ranking, second independent machine labeller | mean NDCG@5 0.972, mean precision@3 0.444 |
+| Agreement between the two label sets (85 pairs) | 69% exact, 100% within one step, 87% same side of "relevant" |
+| Reading a profile from one chat message, 45 fields, offline rules brain | 41 / 45, under 0.2 s per message |
+| Same, local model `qwen3.5:4b` via Ollama on a 6 GB laptop GPU | 44 / 45, about 3.7 s per message |
+| Names swapped on a profile, 190 comparisons | the score never moved |
+
+Read these as a smoke check. The pool is small and synthetic, the labels were written by AI models, and five chat messages is not a benchmark. Not measured: Claude as the model, any hosted preset, real postings with real candidates, and whether intros lead to interviews. The bias-check caveats are in [docs/EVAL.md](docs/EVAL.md).
+
+## Quick start
 
 Needs Node 24+ (it uses `node:sqlite` and native TypeScript stripping).
 
-```powershell
+```bash
+git clone https://github.com/vaibhav4046/humpty-dumpty
+cd humpty-dumpty
 npm install
-npm run dev              # API on :8787, web on :5173 (open http://localhost:5173)
+npm start
 ```
+
+`npm start` runs `scripts/humpty.mjs`. It builds the web app if `web/dist` is missing, uses port 8787 (or the next free one up to 8806; set `PORT` to demand a specific one), keeps data in `./data` unless `HD_DATA_DIR` is set, prints the URL and opens nothing. It was run on Windows with Node 24 and answered `/api/health`. The package is not published to npm.
+
+With Docker:
+
+```bash
+docker run -p 8787:8787 -v humpty-data:/data ghcr.io/vaibhav4046/humpty-dumpty:latest
+```
+
+The image is meant to be built by `.github/workflows/docker.yml` on a push to main or a `v*` tag. That workflow, the Dockerfile and `docker-compose.yml` have never been run (no Docker on the author's machine), and a first published package may need to be made public in GitHub's package settings. Until the image exists, build it yourself with `docker compose up -d --build`.
+
+With no setup, the server uses a local [Ollama](https://ollama.com) if one answers, else an OpenAI-compatible server if `HD_LLM_URL` or `HD_LLM_PRESET` is set, else the built-in rules brain, and the app says which. On a fresh local install, 48 fictional jobs and 96 fictional candidates fill the screens (`HD_DEMO_DATA`). Turn them off for a public instance.
+
+Developer commands:
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | API (`--watch`) and Vite dev server together |
+| `npm run dev` | API (`--watch`) and Vite dev server together (API on :8787, web on :5173) |
 | `npm run build` | build the web app into `web/dist` |
-| `npm start` | serve the API and the built web app on one port (`http://localhost:8787`) |
+| `npm start` | the launcher above: API and built web app on one port |
+| `npm run start:server` | start the API only, no build step and no port search |
 | `npm test` | server tests (`node:test`) and web tests (`vitest`) |
 | `npm run typecheck` | `tsc --noEmit` for server and web |
 | `npm run backup -w server` | write an SQLite snapshot to `data/backups` (keeps the newest 7) |
-| `npm run eval -w server` | rank-quality check (nDCG) on a golden set whose labels are machine-drafted placeholders, so it compares runs, it does not measure real quality |
+| `npm run eval -w server` | rank-quality check on a golden set; compares runs, does not measure real quality |
 | `node scripts/discover-boards.mjs` | find more company job boards; writes a review file and never edits the seed list |
 
-No setup is needed. With the default `HD_LLM=auto`, the server uses a local [Ollama](https://ollama.com) if one answers. If not, it uses an OpenAI-compatible server when `HD_LLM_URL` or `HD_LLM_PRESET` is set. If neither is there, it runs the built-in rules-based brain, and the app says so.
+Free hosting that keeps your data (a free host plus a free off-host backup): [docs/FREE-HOSTING.md](docs/FREE-HOSTING.md).
 
-On a fresh local install, 48 fictional demo jobs and 96 fictional demo candidates are added so the screens are not empty (`HD_DEMO_DATA`, below). Do not leave them on for a public instance.
+## Agents, voice and other instances
+
+Planned or in progress, not finished claims. Scope and status for each: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+- MCP server for agent tools: see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Voice: see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Federation between instances: see [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Status
+
+Early and unproven. The web app, matching, consent flow and job ingest exist and are covered by automated tests that run on the author's machine. What is missing:
+
+- No hosted service and no network of users. A new instance has no employers and no candidates until you invite people.
+- The Dockerfile, compose file, deploy templates, Docker publish workflow and the Cloudflare/Render free-hosting steps have never been run on a real host.
+- No real mail provider, hosted model or real key was tried. Mail was tested against local fake servers only.
+- Not load-tested: single process, SQLite.
+- Security: the author attacked a local instance and wrote it up in [docs/SECURITY-FINDINGS.md](docs/SECURITY-FINDINGS.md), with the threat model in [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md). That is the author's own testing, not an outside audit. To report a problem, see [SECURITY.md](SECURITY.md).
 
 ## What candidates get (Humpty)
 
@@ -173,7 +237,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Route index: [docs/API.md
 
 ## Deploy
 
-Pick a host from the comparison in [docs/DEPLOY.md](docs/DEPLOY.md#2-where-to-host-it-honest-comparison). In short: persistent, always-on and free means Oracle Always Free (idle instances can be reclaimed) or hardware you own. Fly and Render need a few dollars a month for a disk. Render's free tier loses the database on every restart. Codespaces is for demos.
+Pick a host from the comparison in [docs/DEPLOY.md](docs/DEPLOY.md#2-where-to-host-it-honest-comparison). In short: persistent, always-on and free means Oracle Always Free (idle instances can be reclaimed) or hardware you own. Fly and Render need a few dollars a month for a disk. Render's free tier loses the database on every restart; [docs/FREE-HOSTING.md](docs/FREE-HOSTING.md) pairs it with a free off-host backup (not run on a real host). Codespaces is for demos.
 
 | Host | Template | Disk for SQLite |
 |---|---|---|
@@ -196,11 +260,9 @@ npm run typecheck
 
 The CI workflow (`.github/workflows/ci.yml`) runs typecheck, tests and build. Whether it passes on GitHub is unverified.
 
-## What was and was not reverse-engineered
+## Where the idea came from
 
-Inspected: public marketing pages and docs, public JavaScript of the marketing site, and the logged-in candidate dashboard as seen by its own user in their own browser session (screens only). A static scan of the app's public JavaScript for library names and route shapes was done by hand. From that, only product ideas were taken: the explore and home layout, deep-linkable role review, unseen tracking, honest "estimated salary" labelling, a right-to-work filter.
-
-Not done: logging in on anyone's behalf, reading private API responses, calling their endpoints, copying their code, copy, assets or data. Their backend, prompts, models and voice pipeline were never seen. Everything here is designed from described or observed behaviour, and uses open-source parts. The hiring side was designed from the candidate-side observations and public information, not observed directly.
+This is an independent project inspired by public descriptions of Jack & Jill. It is not affiliated with them. Nobody on this project has seen their code, prompts, models or data, and no proprietary code or assets were used. The design comes from their public marketing pages and docs plus the open-source parts used here. The hiring side was designed from public information, not observed directly.
 
 ## Honest limits
 
@@ -217,4 +279,6 @@ Not done: logging in on anyone's behalf, reading private API responses, calling 
 - SMTP and HTTP mail were tested against local fake servers only, not a real provider.
 - Getting people to switch is a distribution problem code cannot solve: it needs a running instance, a model behind it, real employers posting roles and people who hear about it.
 
-MIT licensed.
+---
+
+Independent project inspired by public descriptions of Jack & Jill; not affiliated with them. MIT licensed.

@@ -96,7 +96,7 @@ export class SpeechPipeline<P> {
       return Promise.resolve();
     }
     return (async () => {
-      const splitter = new SentenceSplitter();
+      const splitter = new SentenceSplitter(true);
       const it = input[Symbol.asyncIterator]();
       try {
         for (;;) {

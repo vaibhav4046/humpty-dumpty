@@ -121,3 +121,16 @@ test('extractSkills does not throw on C++/C#/.NET/Node.js text next to Go (regex
   assert.ok(s.includes('Go'));
   assert.doesNotThrow(() => extractSkills('Backend dev in C++ and Python, will go home early'));
 });
+
+test('extractYears reads spelled-out years but not pay periods', () => {
+  assert.equal(extractYears('one year of Swift, London'), 1);
+  assert.equal(extractYears('I have a year of experience in sales'), 1);
+  assert.equal(extractYears('two years in finance'), 2);
+  assert.equal(extractYears('been coding for a year'), 1);
+  assert.equal(extractYears('Three years with React'), 3);
+  assert.equal(extractYears('7 years of experience'), 7, 'digits still win');
+  assert.equal(extractYears('looking for 50k a year'), null);
+  assert.equal(extractYears('I want £60,000 a year in London'), null);
+  assert.equal(extractYears('I left over a year ago'), null);
+  assert.equal(extractYears('a year'), null);
+});

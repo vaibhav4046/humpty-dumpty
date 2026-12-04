@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
 import { config, ensureDataDir } from './config.ts';
+import { PHASE5_SCHEMA } from './phase5.schema.ts';
 
 type Param = string | number | bigint | null | Uint8Array;
 
@@ -119,6 +120,9 @@ CREATE TABLE IF NOT EXISTS signals (
 CREATE INDEX IF NOT EXISTS idx_signals_user ON signals (user_id);
 CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    // Phase 5: opt-in to being listed on other instances, plus the federation / review / audit tables (see phase5.schema.ts)
+    add('candidates', 'federation_share', 'INTEGER NOT NULL DEFAULT 0');
+    this.raw.exec(PHASE5_SCHEMA);
   }
 
   run(sql: string, ...params: Param[]): void {

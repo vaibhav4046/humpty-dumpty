@@ -1,0 +1,45 @@
+name: security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'   # weekly, so a new advisory against an unchanged lockfile still shows up
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The server is what the Docker image ships (`npm ci --omit=dev -w server`), so this one fails the build.
+      - name: npm audit, server production dependencies (blocking)
+        run: npm audit --omit=dev -w server
+      # The web workspace pulls kokoro-js -> onnxruntime-node -> tar (an install-time tool, not served to users).
+      # Reported, not blocking, until the upstream chain is fixed. See docs/SECURITY-FINDINGS.md.
+      - name: npm audit, whole repo (informational)
+        run: npm audit --omit=dev
+        continue-on-error: true
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@v3

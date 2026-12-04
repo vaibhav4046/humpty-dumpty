@@ -122,6 +122,8 @@ export const api = {
   reset: (token: string, password: string) => post<{ ok: true }>('/api/auth/reset', { token, password }),
   verify: (token: string) => post<{ ok: true }>('/api/auth/verify', { token }),
   resendVerification: () => post<{ ok: true; already?: boolean }>('/api/auth/resend-verification'),
+  /** Signed out: ask for a new confirmation link. The answer is the same whether or not the address has an account. */
+  resendConfirmation: (email: string) => post<{ ok: true; message: string }>('/api/auth/resend-verification', { email }),
   deleteAccount: (password: string) => request<{ ok: true }>('DELETE', '/api/me', { password }),
   changePassword: (current: string, next: string) => post<{ ok: true }>('/api/me/password', { current, next }),
   outbox: () => get<{ emails: OutboxEmail[] }>('/api/outbox'),

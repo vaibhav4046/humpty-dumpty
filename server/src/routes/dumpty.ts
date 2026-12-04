@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { HiringBrief, PipelineStage } from '../../../shared/types.ts';
-import { assertVerified, requireUser } from '../auth.ts';
+import { assertVerified, rateLimit, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { dumptyTurn, ensureGreeting } from '../brain/agents.ts';
 import { briefCompleteness } from '../brain/brief.ts';
@@ -17,6 +17,9 @@ import { getUserSettings } from '../settings.ts';
 import { uid } from '../text.ts';
 import { HttpError, body, sse } from './util.ts';
 import { randomBytes } from 'node:crypto';
+
+/** Each request emails a real person with text the employer wrote, so one account cannot fire them off without limit. */
+export const INTROS_PER_DAY = 40;
 
 const briefEdit = z.object({
   roleTitle: z.string().max(120).optional(), roleSummary: z.string().max(1500).optional(),
@@ -131,6 +134,7 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     own(u.id, c.req.param('id'));
     assertVerified(u);
+    if (!rateLimit(`intro:${u.id}`, INTROS_PER_DAY, 24 * 3600_000)) throw new HttpError(429, `intro requests are limited to ${INTROS_PER_DAY} a day per account`);
     try {
       const seen = await seenCandidate(db, c.req.param('id'), c.req.param('cid'));
       const intro = await requestIntro(db, u, c.req.param('id'), c.req.param('cid'));
@@ -181,7 +185,10 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     return c.json({ excluded: b.names.length });
   });
 
-  r.post('/roles/:id/digest', async (c) => c.json({ sent: await runRoleDigest(db, c.get('user'), c.req.param('id'), true) }));
+  r.post('/roles/:id/digest', async (c) => {
+    const u = c.get('user');
+    return c.json({ sent: await runRoleDigest(db, u, own(u.id, c.req.param('id')).id, true) }); // own(): a digest of someone else's role would mail its candidates to the caller
+  });
 
   /** Fairness audit: proves the ranking is invariant to names and lists exactly which fields drive it. */
   r.get('/roles/:id/fairness', async (c) => {

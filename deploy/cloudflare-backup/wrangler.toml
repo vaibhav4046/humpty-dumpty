@@ -1,0 +1,10 @@
+# Deploy with: npx wrangler kv namespace create BACKUP   (copy the id it prints into the line below)
+#              npx wrangler secret put BACKUP_TOKEN       (paste a long random string)
+#              npx wrangler deploy
+name = "humpty-backup"
+main = "worker.js"
+compatibility_date = "2026-12-04"
+
+[[kv_namespaces]]
+binding = "BACKUP"
+id = "REPLACE_WITH_THE_NAMESPACE_ID"

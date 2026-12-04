@@ -261,13 +261,29 @@ export function inferSeniority(title: string, years?: number | null): Seniority 
 /** true when a job title states its own level ("Senior ...", "Junior ...", "Staff ...", "Head of ..."), so nobody needs to be asked again */
 export const TITLE_LEVEL_RE = /\b(junior|jr\.?|senior|sr\.?|staff|principal|lead|head of|director|vp|chief|mid(?:-level)?|intermediate|graduate|entry[- ]level|intern)\b/i;
 
+const YEAR_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+const YEAR_WORD = Object.keys(YEAR_WORDS).join('|');
+
 export function extractYears(text: string): number | null {
   const m =
     text.match(/(\d{1,2})\s*\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:professional|work|industry|total))?(?:\s+experience)?/i) ??
     text.match(/(?:for|over|about|around|nearly)\s+(\d{1,2})\s+years?/i);
-  if (!m) return null;
-  const n = Number(m[1]);
-  return n >= 0 && n <= 50 ? n : null;
+  if (m) {
+    const n = Number(m[1]);
+    return n >= 0 && n <= 50 ? n : null;
+  }
+  // "one year of Swift", "two years in finance", "for a year". "a year" is also a pay period ("50k a year"), so it needs a
+  // following "of/in/with/as/experience" or a leading "for/over/about", and is skipped right after an amount.
+  const w = new RegExp(String.raw`\b((?:(?:for|over|about|around|nearly|almost)\s+)?)(${YEAR_WORD})\s+years?\b`, 'gi');
+  for (const hit of text.matchAll(w)) {
+    const start = hit.index ?? 0;
+    const tail = text.slice(start + hit[0].length);
+    if (/^\s+ago\b/i.test(tail)) continue;
+    if (!hit[1] && !/^\s+(?:of|in|with|as|using|experience)\b/i.test(tail)) continue;
+    if (/[\d£$€]\s*[km]?\s*$/i.test(text.slice(Math.max(0, start - 12), start))) continue; // an amount, so a pay period
+    return YEAR_WORDS[hit[2]!.toLowerCase()]!;
+  }
+  return null;
 }
 
 const CITIES = [
