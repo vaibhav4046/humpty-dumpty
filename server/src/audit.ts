@@ -12,7 +12,7 @@ export const MATCH_BASIS = 'rules-based score (skills 34%, semantic 18%, level 1
 export type DecisionKind =
   | 'match.scored' | 'shortlist.produced' | 'intro.requested' | 'intro.answered' | 'intro.withdrawn'
   | 'federated.shortlist.produced' | 'federated.intro.requested' | 'federated.intro.received' | 'federated.intro.answered'
-  | 'override.job_vote';
+  | 'override.job_vote' | 'cards.viewed';
 
 export interface DecisionInput {
   kind: DecisionKind;
@@ -107,4 +107,5 @@ export const OVERRIDE: Record<DecisionKind, string> = {
   'federated.intro.received': 'You can accept or decline. Nothing about you is released unless you accept.',
   'federated.intro.answered': 'This was your own answer.',
   'override.job_vote': 'This was your own choice. Vote again to change it.',
+  'cards.viewed': 'These are the candidate cards your account opened. A company account has a daily cap on how many different candidates it can read.',
 };

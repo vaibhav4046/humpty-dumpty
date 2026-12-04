@@ -11,7 +11,7 @@ import { uid } from './text.ts';
 
 // Companies and claims: an employer proves it controls a company's domain, and only then do that company's ATS roles carry its name.
 
-export interface CompanyRow { id: string; domain: string; name: string; board_id: string | null; claimed_by: string | null; claimed_at: string | null; created_at: string }
+export interface CompanyRow { id: string; domain: string; name: string; board_id: string | null; claimed_by: string | null; claimed_at: string | null; created_at: string; domain_match?: number }
 export interface ClaimRow { id: string; company_id: string; user_id: string; secret: string; status: 'pending' | 'verified'; method: string | null; created_at: string; verified_at: string | null }
 
 export class ClaimError extends Error {
@@ -120,12 +120,15 @@ export async function verifyClaim(db: Db, userId: string, companyId: string, dep
   const res = await withTimeout(check(), deps.totalTimeoutMs ?? VERIFY_TIMEOUT_MS, miss({ reason: 'timeout', note: TRY_AGAIN }));
   if (typeof res === 'object') return res;
   const method = res;
+  // Proving control of a domain says nothing about whose name it carries: record whether it at least looks like the company (a hint for readers, never a gate).
+  const token = company.board_id ? (db.get<{ token: string }>('SELECT token FROM boards WHERE id = ?', company.board_id)?.token ?? '') : '';
+  const domainMatch = domainFitsCompany(company.domain, company.name, token);
   db.tx(() => {
     const taken = db.get<{ claimed_by: string | null }>('SELECT claimed_by FROM companies WHERE id = ?', companyId)?.claimed_by;
     if (taken && taken !== userId) throw new ClaimError(409, 'this company is already claimed by another account');
     db.run("UPDATE claims SET status = 'verified', method = ?, verified_at = ? WHERE id = ?", method, nowIso(), claim.id);
-    db.run('UPDATE companies SET claimed_by = ?, claimed_at = ? WHERE id = ?', userId, nowIso(), companyId);
-    if (company.board_id) markClaimed(db, company.board_id, userId);
+    db.run('UPDATE companies SET claimed_by = ?, claimed_at = ?, domain_match = ? WHERE id = ?', userId, nowIso(), domainMatch ? 1 : 0, companyId);
+    if (company.board_id) markClaimed(db, company.board_id, userId, domainMatch);
   });
   return { verified: true, method, company: getCompany(db, companyId)! };
 }
@@ -134,6 +137,8 @@ export interface CompanyView {
   /** the company row id, as POST /api/companies/:id/claim takes it; null for a group that only exists as a name on the employer's roles */
   id: string | null;
   name: string; domain: string; claimed: boolean;
+  /** claimed and the domain looks like the company name; false for a lookalike. A hint, not proof. */
+  domainMatch: boolean;
   boards: Array<{ id: string; provider: string; token: string; status: string; jobCount: number }>;
   /** the employer's own Dumpty roles at this company */
   roleCount: number; roles: Array<{ id: string; title: string }>;
@@ -149,15 +154,15 @@ export function companiesFor(db: Db, userId: string): CompanyView[] {
     userId, userId, ...adopted);
   const roles = db.all<{ id: string; title: string; company: string }>('SELECT id, title, company FROM roles WHERE owner_id = ? ORDER BY created_at DESC', userId);
   const out = new Map<string, CompanyView>();
-  const add = (id: string | null, name: string, domain: string, claimed: boolean, boardIds: string[]): void => {
+  const add = (id: string | null, name: string, domain: string, claimed: boolean, boardIds: string[], domainMatch = false): void => {
     const key = name.trim().toLowerCase();
     const boards = boardIds.flatMap((id) => db.get<BoardRow>('SELECT * FROM boards WHERE id = ?', id) ?? []);
-    const view = out.get(key) ?? { id, name, domain, claimed, boards: [], roleCount: 0, roles: [], jobCount: 0 };
+    const view = out.get(key) ?? { id, name, domain, claimed, domainMatch, boards: [], roleCount: 0, roles: [], jobCount: 0 };
     view.boards.push(...boards.map((b) => ({ id: b.id, provider: b.provider, token: b.token, status: b.status, jobCount: b.job_count })));
     view.jobCount += boards.reduce((n, b) => n + b.job_count, 0);
-    out.set(key, { ...view, id: view.id ?? id, domain: view.domain || domain, claimed: view.claimed || claimed });
+    out.set(key, { ...view, id: view.id ?? id, domain: view.domain || domain, claimed: view.claimed || claimed, domainMatch: view.domainMatch || (claimed && domainMatch) });
   };
-  for (const c of rows) add(c.id, c.name || c.domain, c.domain, c.claimed_by === userId, c.board_id ? [c.board_id] : []);
+  for (const c of rows) add(c.id, c.name || c.domain, c.domain, c.claimed_by === userId, c.board_id ? [c.board_id] : [], !!c.domain_match);
   for (const r of roles) {
     if (!out.has(r.company.trim().toLowerCase())) add(null, r.company, '', false, []);
     const v = out.get(r.company.trim().toLowerCase())!;

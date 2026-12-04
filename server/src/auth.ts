@@ -4,19 +4,49 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Role, User } from '../../shared/types.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
-import { nowIso } from './db.ts';
+import { nowIso, sessionKey } from './db.ts';
 import { mailEnabled } from './mailer.ts';
 import { HttpError } from './routes/util.ts';
 import { uid } from './text.ts';
 
-export function hashPassword(password: string, salt = randomBytes(16).toString('hex')): { hash: string; salt: string } {
-  return { hash: scryptSync(password, salt, 64).toString('hex'), salt };
+/** Cost of the password hash. N is 2^log2N; r and p are scrypt's block size and parallelism. Stored with each hash, so the cost can be raised later. */
+export interface ScryptParams { log2N: number; r: number; p: number }
+export const PASSWORD_LOG2N = 17;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const KEY_BYTES = 64;
+const MIN_LOG2N = 12;
+const MAX_LOG2N = 20; // a stored hash is ours, but a corrupted or planted one must not make a login allocate gigabytes
+
+const currentParams = (): ScryptParams => ({ log2N: config.scryptLog2N, r: SCRYPT_R, p: SCRYPT_P });
+const derive = (password: string, salt: string, { log2N, r, p }: ScryptParams): Buffer =>
+  scryptSync(password, salt, KEY_BYTES, { N: 2 ** log2N, r, p, maxmem: 256 * 1024 * 1024 }); // ponytail: sync, blocks the loop ~0.2 s per login; the login limits cap how often, move to a worker if that ever hurts
+
+/** `scrypt$<log2N>$<r>$<p>$<hex>`. Hashes made before this format are bare hex of Node's defaults (N=16384, r=8, p=1) and still verify. */
+export function hashPassword(password: string, salt = randomBytes(16).toString('hex'), params: ScryptParams = currentParams()): { hash: string; salt: string } {
+  return { hash: `scrypt$${params.log2N}$${params.r}$${params.p}$${derive(password, salt, params).toString('hex')}`, salt };
+}
+
+function parseHash(hash: string): { params: ScryptParams; hex: string } | null {
+  if (/^[0-9a-f]{128}$/.test(hash)) return { params: { log2N: 14, r: 8, p: 1 }, hex: hash };
+  const m = /^scrypt\$(\d+)\$(\d+)\$(\d+)\$([0-9a-f]{128})$/.exec(hash);
+  if (!m) return null;
+  const params = { log2N: Number(m[1]), r: Number(m[2]), p: Number(m[3]) };
+  return params.log2N >= MIN_LOG2N && params.log2N <= MAX_LOG2N && params.r === SCRYPT_R && params.p === SCRYPT_P ? { params, hex: m[4] } : null;
 }
 
 export function verifyPassword(password: string, hash: string, salt: string): boolean {
-  const a = Buffer.from(scryptSync(password, salt, 64).toString('hex'));
-  const b = Buffer.from(hash);
+  const parsed = parseHash(hash);
+  if (!parsed) return false;
+  const a = derive(password, salt, parsed.params);
+  const b = Buffer.from(parsed.hex, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** True when a stored hash is weaker than what new accounts get (an old format or a lower N). */
+export function passwordNeedsRehash(hash: string): boolean {
+  const parsed = parseHash(hash);
+  return !parsed || !/^scrypt\$/.test(hash) || parsed.params.log2N < config.scryptLog2N;
 }
 
 interface UserRow { id: string; email: string; name: string; role: string; pw_hash: string; salt: string; verified_at: string | null }
@@ -36,7 +66,12 @@ export function findUserByLogin(db: Db, email: string, password: string): User |
   const r = db.get<UserRow>('SELECT * FROM users WHERE email = ?', email.toLowerCase());
   // always run a hash to keep timing flat for unknown emails
   if (!r) { hashPassword(password, '00'.repeat(16)); return null; }
-  return verifyPassword(password, r.pw_hash, r.salt) ? toUser(r) : null;
+  if (!verifyPassword(password, r.pw_hash, r.salt)) return null;
+  if (passwordNeedsRehash(r.pw_hash)) {
+    const next = hashPassword(password); // only after a correct password, so a wrong guess never costs the account a rewrite
+    db.run('UPDATE users SET pw_hash = ?, salt = ? WHERE id = ?', next.hash, next.salt, r.id);
+  }
+  return toUser(r);
 }
 
 /** Peer address, or the first X-Forwarded-For hop when HD_TRUST_PROXY=on. Never trust the header otherwise: it is client-controlled. */
@@ -56,13 +91,13 @@ export function isHttps(c: Context): boolean {
 export function startSession(db: Db, c: Context, userId: string): void {
   const token = randomBytes(32).toString('hex');
   const exp = Date.now() + config.sessionDays * 86400_000;
-  db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, exp);
+  db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', sessionKey(token), userId, exp);
   setCookie(c, config.cookieName, token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: config.sessionDays * 86400, secure: isHttps(c) });
 }
 
 export function endSession(db: Db, c: Context): void {
   const token = getCookie(c, config.cookieName);
-  if (token) db.run('DELETE FROM sessions WHERE token = ?', token);
+  if (token) db.run('DELETE FROM sessions WHERE token = ?', sessionKey(token));
   deleteCookie(c, config.cookieName, { path: '/' });
 }
 
@@ -70,7 +105,7 @@ export function userFromRequest(db: Db, c: Context): User | null {
   const token = getCookie(c, config.cookieName);
   if (!token) return null;
   const r = db.get<UserRow & { expires_at: number }>(
-    'SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', token,
+    'SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', sessionKey(token),
   );
   if (!r || r.expires_at < Date.now()) return null;
   return toUser(r);
@@ -88,18 +123,70 @@ export function requireUser(db: Db, role?: Role): MiddlewareHandler<AuthEnv> {
   };
 }
 
-/** Mutating requests must be JSON: browsers cannot send cross-site JSON without a CORS preflight, so this blocks CSRF alongside SameSite=Lax. */
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** Routes that never use the session cookie, so a cross-site page cannot ride on anything: the MCP endpoint takes a bearer token, the inbox a signed message. */
+const COOKIELESS = /^\/api\/(mcp|federation\/inbox)$/;
+
+/** Hosts this request may legitimately be addressed as: the Host header, the URL, the public URL and (only behind a trusted proxy) X-Forwarded-Host. */
+function ownHosts(c: Context): Set<string> {
+  const hosts = new Set<string>([new URL(c.req.url).host]);
+  const add = (h: string | undefined): void => { if (h) hosts.add(h.split(',')[0].trim().toLowerCase()); };
+  add(c.req.header('host'));
+  if (config.trustProxy) add(c.req.header('x-forwarded-host'));
+  try { hosts.add(new URL(config.publicUrl).host); } catch { /* unparseable HD_PUBLIC_URL: the other hosts still apply */ }
+  return hosts;
+}
+
+const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Same-origin evidence: 'yes', 'cross' (the browser says another site made the request) or 'none' (neither header, as with curl).
+ * Sec-Fetch-Site is set by the browser and cannot be forged from a page, so it decides first and survives proxies that rewrite Host
+ * (the Vite dev proxy, Render, Fly, Cloudflare). Without it (older browsers) the Origin must be one of this server's own hosts: the Host
+ * header, the public URL, X-Forwarded-Host (only with HD_TRUST_PROXY=on), or, outside production, any localhost port.
+ */
+function originVerdict(c: Context): 'yes' | 'cross' | 'none' {
+  const site = c.req.header('sec-fetch-site');
+  if (site === 'same-origin' || site === 'none') return 'yes';
+  if (site === 'cross-site' || site === 'same-site') return 'cross';
+  const origin = c.req.header('origin');
+  if (origin === undefined) return 'none';
+  let u: URL;
+  try { u = new URL(origin); } catch { return 'cross'; } // 'null' and other junk
+  if (ownHosts(c).has(u.host.toLowerCase())) return 'yes';
+  return process.env.NODE_ENV !== 'production' && DEV_HOSTS.has(u.hostname) ? 'yes' : 'cross';
+}
+
+/**
+ * CSRF defence for state-changing /api requests, on top of SameSite=Lax:
+ *  1. a request that a browser marks cross-site (Origin or Sec-Fetch-Site) is refused outright, whatever it carries;
+ *  2. otherwise it must be JSON, which a cross-site page cannot send without a CORS preflight (and this server answers none) ...
+ *  3. ... or, when it has no body and no content type at all, the browser must positively say it is same-origin.
+ * The MCP endpoint and the federation inbox do not use cookies and are exempt from rule 1.
+ */
 export const requireJson: MiddlewareHandler = async (c, next) => {
-  const m = c.req.method;
-  if (m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE') {
-    const len = c.req.header('content-length');
-    const ct = c.req.header('content-type') ?? '';
-    if ((len && len !== '0') || ct) {
-      if (!ct.toLowerCase().startsWith('application/json')) return c.json({ error: 'content-type must be application/json' }, 415);
-    }
+  if (!UNSAFE.has(c.req.method)) return next();
+  const exempt = COOKIELESS.test(c.req.path);
+  const verdict = originVerdict(c);
+  if (verdict === 'cross' && !exempt) return c.json({ error: 'cross-site requests are not allowed' }, 403);
+  const len = c.req.header('content-length');
+  const ct = c.req.header('content-type') ?? '';
+  if ((len && len !== '0') || ct) {
+    if (!ct.toLowerCase().startsWith('application/json')) return c.json({ error: 'content-type must be application/json' }, 415);
+  } else if (verdict !== 'yes' && !exempt) {
+    return c.json({ error: 'content-type must be application/json' }, 415);
   }
   await next();
 };
+
+/** One line for the operator when a public production instance has no HD_ADMIN_EMAIL (the first account to register would become admin), else null. */
+export function adminWarning(): string | null {
+  if (config.adminEmail || process.env.NODE_ENV !== 'production') return null;
+  let host = '';
+  try { host = new URL(config.publicUrl).hostname; } catch { /* treat as public */ }
+  if (['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) return null;
+  return `WARNING: HD_ADMIN_EMAIL is not set on a public instance (${config.publicUrl}). The first account that registers becomes the admin. Set HD_ADMIN_EMAIL to your address.`;
+}
 
 const attempts = new Map<string, { n: number; reset: number }>();
 const SWEEP_AT = 10_000; // keys are attacker-chosen (an email, an IP), so the table must not grow without bound

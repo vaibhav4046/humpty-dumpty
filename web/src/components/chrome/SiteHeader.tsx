@@ -3,10 +3,12 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Sprite } from '../../pixel';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { useAuth } from '../../auth';
+import { useIsAdmin } from '../../hooks/useIsAdmin';
 
 /** Brand, nav and account buttons. Under 760px the nav and buttons fold into a menu button. */
 export function SiteHeader() {
   const { user, logout } = useAuth();
+  const isAdmin = useIsAdmin();
   const loc = useLocation();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
@@ -44,6 +46,7 @@ export function SiteHeader() {
           {user?.role === 'company' && <NavLink to="/dumpty">Dumpty</NavLink>}
           {user && <NavLink to="/outbox">Outbox</NavLink>}
           {user && <NavLink to="/account">Account</NavLink>}
+          {user && isAdmin === true && <NavLink to="/admin">Admin</NavLink>}
           {!user && <NavLink to="/jobs">Jobs</NavLink>}
           <NavLink to="/docs">How it works</NavLink>
         </nav>

@@ -92,6 +92,8 @@ export interface Job {
   sources?: Array<{ source: string; label: string; url: string }>;
   /** user id of the employer who verified they own the company domain */
   claimedBy?: string | null;
+  /** the claimed domain looks like the company name (false for a lookalike or when unclaimed); a hint, not proof */
+  domainMatch?: boolean;
   /** true for fictional seed data */
   isDemo?: boolean;
 }
@@ -102,6 +104,8 @@ export interface PublicJob {
   skills: string[]; salaryMin: number | null; salaryMax: number | null; currency: string; payStated: boolean;
   postedAt: string; firstSeenAt: string; lastSeenAt: string;
   source: string; sourceLabel: string; sourceUrl: string; excerpt: string; claimed: boolean;
+  /** with `claimed`: does the verified domain look like the company's name? false = show "domain verified: <domain>" and nothing stronger */
+  domainMatch: boolean;
 }
 
 /** GET /api/public/companies: an employer with open public roles. The public page for one is `/jobs?q=<name>`. */

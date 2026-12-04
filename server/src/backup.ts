@@ -72,8 +72,18 @@ export async function uploadBackup(file: string, o: RemoteOpts = {}): Promise<{ 
 
 /** Local snapshot, then (when configured) the off-host copy. Returns the local file. */
 export async function backupAndUpload(db: Db, o: RemoteOpts & { dir?: string } = {}): Promise<{ file: string; remote: { ok: boolean; error?: string } | null }> {
-  const file = backupDb(db, o.dir);
-  return { file, remote: (o.url ?? config.backupUrl) ? await uploadBackup(file, o) : null };
+  let file: string;
+  try { file = backupDb(db, o.dir); } catch (e) { last = { at: new Date().toISOString(), ok: false }; throw e; }
+  const remote = (o.url ?? config.backupUrl) ? await uploadBackup(file, o) : null;
+  last = { at: new Date().toISOString(), ok: remote ? remote.ok : true };
+  return { file, remote };
+}
+
+let last: { at: string; ok: boolean } | null = null;
+
+/** For GET /api/health: whether automatic backups are on, when the last one ran in this process, and whether it worked (null = none yet since boot). */
+export function backupStatus(): { enabled: boolean; lastAt: string | null; lastOk: boolean | null; remote: boolean } {
+  return { enabled: config.backupEveryHours > 0, lastAt: last?.at ?? null, lastOk: last?.ok ?? null, remote: !!config.backupUrl };
 }
 
 /**

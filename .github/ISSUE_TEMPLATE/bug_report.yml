@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work as the docs say it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Please use **fictional data only**: no real people's profiles, CVs or contact details.
+        If this is a security problem, stop and use [private reporting](https://github.com/vaibhav4046/humpty-dumpty/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Paste the exact error text. Say which screen, route or MCP tool.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. npm start
+        2. Sign up as a candidate
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or image tag
+      description: "`git rev-parse --short HEAD`, or the Docker tag."
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How are you running it?
+      options:
+        - npm start (the launcher)
+        - npm run dev
+        - Docker (built locally)
+        - Docker (ghcr.io image)
+        - A host template (Render, Fly, Oracle, Codespaces)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Node version and OS
+      placeholder: "Node 24.x, Windows 11 / Ubuntu 24.04 / macOS"
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant settings
+      description: "Which HD_* variables are set (names and values, but never keys, tokens or passwords). Which brain is active (rules, Ollama, hosted, Claude)? Is mail configured?"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log or browser console
+      render: text

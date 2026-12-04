@@ -7,7 +7,8 @@ import type { Db } from './db.ts';
 import { draftPitch } from './brain/brief.ts';
 import { embed } from './embed.ts';
 import { logSignal, learnedAdjust } from './learn.ts';
-import { isPrivateIp } from './netguard.ts';
+import { guardedFetch, isPrivateIp } from './netguard.ts';
+import type { Resolver } from './netguard.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
 import { getUserSettings } from './settings.ts';
@@ -15,20 +16,21 @@ import { hash32, joinList } from './text.ts';
 
 // ---------------- webhooks (SSRF-guarded) ----------------
 
-export async function isPublicHttpUrl(raw: string): Promise<boolean> {
+/** Early, friendly check (used when a URL is saved). The real protection is guardedFetch, which re-checks at connect time so DNS rebinding cannot swap the address in between. */
+export async function isPublicHttpUrl(raw: string, resolve: Resolver = (h) => lookup(h, { all: true })): Promise<boolean> {
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
     const host = u.hostname.replace(/^\[|\]$/g, '');
     if (isIP(host)) return !isPrivateIp(host);
-    const addrs = await lookup(host, { all: true });
+    const addrs = await resolve(host);
     return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a.address));
   } catch {
     return false;
   }
 }
 
-export async function fireWebhooks(db: Db, ownerId: string, event: string, payload: unknown): Promise<void> {
+export async function fireWebhooks(db: Db, ownerId: string, event: string, payload: unknown, send: typeof guardedFetch = guardedFetch): Promise<void> {
   const hooks = db.all<{ url: string; secret: string }>('SELECT url, secret FROM webhooks WHERE owner_id = ?', ownerId);
   const body = JSON.stringify({ event, at: new Date().toISOString(), data: payload });
   await Promise.all(
@@ -36,7 +38,7 @@ export async function fireWebhooks(db: Db, ownerId: string, event: string, paylo
       try {
         if (!(await isPublicHttpUrl(h.url))) return;
         const sig = createHmac('sha256', h.secret).update(body).digest('hex');
-        await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) }); // never follow a redirect: it would skip the check above
+        void (await send(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) })).body?.cancel(); // guardedFetch checks the address again at connect time and never follows a redirect
       } catch {
         /* best-effort delivery */
       }
@@ -45,7 +47,7 @@ export async function fireWebhooks(db: Db, ownerId: string, event: string, paylo
   if (config.slackWebhook) {
     try {
       if (await isPublicHttpUrl(config.slackWebhook)) {
-        await fetch(config.slackWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Humpty & Dumpty: ${event}` }), redirect: 'manual', signal: AbortSignal.timeout(5000) });
+        void (await send(config.slackWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Humpty & Dumpty: ${event}` }), redirect: 'manual', signal: AbortSignal.timeout(5000) })).body?.cancel();
       }
     } catch {
       /* best-effort */

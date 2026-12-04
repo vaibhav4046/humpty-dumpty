@@ -42,7 +42,7 @@ export function routeInfo(pathname: string, search = ''): RouteInfo {
   const tab = new URLSearchParams(search).get('tab') ?? '';
   const simple: Record<string, string> = {
     '/login': 'Log in', '/signup': 'Create account', '/forgot': 'Forgot your password', '/reset': 'Choose a new password',
-    '/verify': 'Confirm your email', '/outbox': 'Outbox', '/account': 'Your account',
+    '/verify': 'Confirm your email', '/outbox': 'Outbox', '/account': 'Your account', '/admin': 'Server admin', '/humpty/privacy': 'Privacy and decisions',
   };
   if (path === '/') return { title: null, h1: null };
   if (path === '/docs') return { title: 'How it works', h1: null };

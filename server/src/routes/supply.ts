@@ -8,7 +8,7 @@ import type { AuthEnv } from '../auth.ts';
 import type { Db } from '../db.ts';
 import { boardSource, checkLiveness, detectFromInput, previewBoard, registerBoard, scanBoard } from '../ingest/index.ts';
 import type { BoardRow } from '../ingest/boards.ts';
-import { realHttp, sharedPolite } from '../ingest/http.ts';
+import { guardedHttp, sharedPolite } from '../ingest/http.ts';
 import type { HttpFn, Polite } from '../ingest/http.ts';
 import * as repo from '../repo.ts';
 import { isPublicHttpUrl } from '../services.ts';
@@ -25,7 +25,7 @@ export interface SupplyDeps {
   dnsTimeoutMs?: number;
   totalTimeoutMs?: number;
 }
-export const supplyDeps: SupplyDeps = { polite: sharedPolite, http: realHttp, guard: isPublicHttpUrl };
+export const supplyDeps: SupplyDeps = { polite: sharedPolite, http: guardedHttp, guard: isPublicHttpUrl };
 
 const detectBody = z.object({ url: z.string().min(3).max(300) });
 const adoptBody = z.object({ provider: z.string().max(30), token: z.string().max(60), domain: z.string().min(3).max(120), invite: z.string().max(200).optional() });

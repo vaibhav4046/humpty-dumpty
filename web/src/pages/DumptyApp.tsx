@@ -14,6 +14,7 @@ import { BringRoles } from './dumpty/BringRoles';
 import { BriefView } from './dumpty/BriefView';
 import { SettingsTab } from './dumpty/Candidates';
 import { EmployerSettings } from './dumpty/EmployerSettings';
+import { FederatedIntros } from './dumpty/FederatedIntros';
 import { PipelineBoard } from './dumpty/PipelineBoard';
 import { BriefQuestions } from './dumpty/Questions';
 import { RoleSettings } from './dumpty/RoleSettings';
@@ -196,7 +197,7 @@ function RoleWorkspace({ roleId, onBack }: { roleId: string; onBack(): void }) {
           />
         </PixelPanel>
       )}
-      {tab === 'pipeline' && <PixelPanel title="Pipeline" tone="glass"><PipelineBoard roleId={roleId} refreshKey={tick} onChanged={bump} /></PixelPanel>}
+      {tab === 'pipeline' && <PixelPanel title="Pipeline" tone="glass"><PipelineBoard roleId={roleId} refreshKey={tick} onChanged={bump} /><FederatedIntros roleId={roleId} refreshKey={tick} /></PixelPanel>}
       {tab === 'settings' && <PixelPanel title="Fairness, exclusions, hooks" tone="glass"><SettingsTab roleId={roleId} blind={role.blind} /></PixelPanel>}
     </>
   );

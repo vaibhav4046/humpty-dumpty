@@ -1,4 +1,5 @@
 import { config } from '../config.ts';
+import { guardedFetch } from '../netguard.ts';
 
 export interface HttpResult { status: number; body: string; retryAfterMs: number | null; location: string | null }
 export interface HttpOpts {
@@ -46,14 +47,20 @@ async function readBody(res: Response, softCap?: number): Promise<string> {
   return new TextDecoder().decode(all);
 }
 
-export const realHttp: HttpFn = async (url, o = {}) => {
-  const res = await fetch(url, {
+type Send = (url: string, init: RequestInit) => Promise<Response>;
+const httpVia = (send: Send): HttpFn => async (url, o = {}) => {
+  const res = await send(url, {
     method: o.method ?? 'GET', redirect: o.redirect ?? 'follow', signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
     headers: { accept: o.accept ?? 'application/json', 'user-agent': userAgent() },
   });
   const body = o.method === 'HEAD' || res.status === 204 ? '' : await readBody(res, o.maxBytes);
   return { status: res.status, body, retryAfterMs: parseRetryAfter(res.headers.get('retry-after')), location: res.headers.get('location') };
 };
+
+/** For the providers' own, fixed API hosts. */
+export const realHttp: HttpFn = httpVia((url, init) => fetch(url, init));
+/** For any URL a person typed (a company domain, a job link): public addresses only, checked at connect time, so DNS rebinding cannot reach an internal host. */
+export const guardedHttp: HttpFn = httpVia((url, init) => guardedFetch(url, init));
 
 export interface PoliteOpts {
   gapMs?: number; jitterMs?: number; maxRetries?: number;

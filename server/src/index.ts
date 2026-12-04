@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
-import { purgeExpired } from './auth.ts';
+import { adminWarning, purgeExpired } from './auth.ts';
 import { backupAndUpload, restoreIfMissing } from './backup.ts';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
@@ -29,6 +29,8 @@ const llm = await probeLlm();
 log(`llm: ${llm.provider}/${llm.model} ${llm.available ? 'ready' : `offline brain in use (${llm.note})`}`);
 
 for (const w of startupWarnings()) log(w);
+const noAdmin = adminWarning();
+if (noAdmin) log(noAdmin);
 if (llm.available) void warmUp().then(() => log('llm: model warm'));
 const app = createApp(db);
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => log(`listening on http://localhost:${info.port}`));

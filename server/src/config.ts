@@ -79,6 +79,15 @@ export const config = {
   adminEmail: env('HD_ADMIN_EMAIL', '').trim().toLowerCase(),
   /** hours between autopilot runs (re-match and notify); 0 disables. Fractions allowed (0.5 = every 30 minutes). */
   autopilotEveryHours: Number(env('HD_AUTOPILOT_HOURS', '1')),
+  /**
+   * log2 of the scrypt cost N for new password hashes (r=8, p=1). 17 is the OWASP figure and takes about 225 ms here. Old hashes keep
+   * working and are upgraded at the next login. `node --test` children get 14, otherwise every sign-up in the suite costs a quarter second.
+   */
+  scryptLog2N: Number(env('HD_SCRYPT_LOG2N', process.env.NODE_TEST_CONTEXT ? '14' : '17')),
+  /** Distinct candidate cards one company account may read per 24 hours (demo candidates do not count). */
+  cardReadsPerDay: Number(env('HD_CARD_READS_PER_DAY', '200')),
+  /** Content-Security-Policy: 'on' enforces, 'report-only' only reports in the browser console, 'off' sends none. */
+  csp: env('HD_CSP', 'on') as 'on' | 'report-only' | 'off',
   cookieName: 'hd_session',
   sessionDays: 14,
 };

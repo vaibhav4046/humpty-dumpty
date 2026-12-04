@@ -9,6 +9,7 @@ import { clientIp, createUser, endSession, findUserByLogin, hashPassword, isHttp
 import type { AuthEnv } from './auth.ts';
 import { config, demoMode } from './config.ts';
 import type { Db } from './db.ts';
+import { backupStatus } from './backup.ts';
 import { embedStatus } from './embed.ts';
 import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
@@ -38,6 +39,22 @@ const signup = z.object({
 });
 
 export const MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * Content-Security-Policy for the built app. Scripts come only from this origin (no inline, no eval; 'wasm-unsafe-eval' is for the
+ * on-device speech models). The voice models download from Hugging Face (huggingface.co, which redirects to *.hf.co storage); that is the
+ * only third-party host and it is connect-src only: it cannot supply script, style, image or frame. Workers get their policy from their own
+ * response, which is why this is set on every response and not just the HTML page. Inline style attributes are not used by the build
+ * (React sets styles through the DOM, which style-src does not govern).
+ */
+export const CSP = [
+  "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'",
+  "connect-src 'self' https://huggingface.co https://*.huggingface.co https://hf.co https://*.hf.co",
+  "media-src 'self' blob:", "worker-src 'self' blob:", "manifest-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+].join('; ');
+
+/** How many "address already taken" answers one IP gets per hour on a mail-less instance (see the sign-up route). */
+export const TAKEN_ANSWERS_PER_HOUR = 5;
 
 /** The sitemap protocol allows 50,000 URLs a file; this server stops far earlier so one request stays cheap. */
 export const SITEMAP_MAX_URLS = 5000;
@@ -73,6 +90,11 @@ export function createApp(db: Db): Hono<AuthEnv> {
     c.header('referrer-policy', 'strict-origin-when-cross-origin');
     c.header('permissions-policy', 'camera=(), geolocation=(), microphone=(self)');
     c.header('x-frame-options', 'DENY');
+    c.header('cross-origin-opener-policy', 'same-origin');
+    c.header('cross-origin-resource-policy', 'same-origin');
+    // no Cross-Origin-Embedder-Policy on purpose: it would block the model downloads from Hugging Face
+    if (config.csp === 'on') c.header('content-security-policy', CSP);
+    else if (config.csp === 'report-only') c.header('content-security-policy-report-only', CSP);
     if (isHttps(c)) c.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
   });
 
@@ -83,6 +105,8 @@ export function createApp(db: Db): Hono<AuthEnv> {
       embeddings: embedStatus(),
       mail: { delivery: mailMode() === 'none' ? 'local-outbox' : mailMode(), emailConfigured: mailEnabled(), ...(mailEnabled() ? {} : { notice: EMAIL_NOT_CONFIGURED }) },
       emailConfigured: mailEnabled(),
+      adminConfigured: config.adminEmail !== '',
+      backup: backupStatus(),
       demoMode: demoMode(),
       jobs: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')?.n ?? 0,
       candidates: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM candidates')?.n ?? 0,
@@ -98,6 +122,8 @@ export function createApp(db: Db): Hono<AuthEnv> {
     if (!mailEnabled()) {
       // No mail: the 409 stays. A neutral "check your inbox" would strand a local user, because no inbox will ever get the
       // note or a confirmation link. The cost (this answer shows the address is taken) is accepted only for mail-less installs.
+      // At most a few of those per address and hour, so the answer cannot be used to test a list of emails (a local single user never hits it).
+      if (existing && !rateLimit(`signup:taken:${clientIp(c)}`, TAKEN_ANSWERS_PER_HOUR, 3600_000)) throw new HttpError(429, 'too many sign-up attempts, try later');
       if (existing) throw new HttpError(409, 'We could not create that account. If you already have one, log in or reset your password.');
       const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
       if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);

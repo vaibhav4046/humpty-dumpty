@@ -68,7 +68,7 @@ export async function scanBoard(db: Db, row: BoardRow, polite: Polite, cap = con
       const removed = r.truncated ? 0 : closeMissing(db, s.name, r.jobs.map((j) => j.id));
       recordBoardOk(db, row.id, r.jobs.length);
       if (!row.company && r.jobs[0]) db.run('UPDATE boards SET company = ? WHERE id = ?', r.jobs[0].company, row.id);
-      db.run('UPDATE jobs SET claimed_by = (SELECT claimed_by FROM companies WHERE board_id = ? AND claimed_by IS NOT NULL) WHERE source = ?', row.id, s.name);
+      db.run('UPDATE jobs SET claimed_by = (SELECT claimed_by FROM companies WHERE board_id = ? AND claimed_by IS NOT NULL), domain_match = COALESCE((SELECT domain_match FROM companies WHERE board_id = ? AND claimed_by IS NOT NULL), 0) WHERE source = ?', row.id, row.id, s.name);
       return { source: s.name, fetched: r.jobs.length, added, removed, truncated: r.truncated || undefined };
     }
     if (r.status === 404 || r.status === 410) {

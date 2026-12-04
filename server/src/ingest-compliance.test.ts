@@ -162,7 +162,7 @@ test('GET /api/public/jobs: no sign-in, employer-sourced roles only, 20 a page, 
   const all = [...p1.body.jobs, ...p2.body.jobs] as Json[];
   assert.ok(all.every((j) => j.source === 'company' || j.source.startsWith('greenhouse:')), 'no Remotive, Himalayas, Jobicy or seed rows');
   assert.ok(!all.some((j) => j.id.startsWith('seed_')));
-  assert.deepEqual(Object.keys(all[0]).sort(), ['category', 'claimed', 'company', 'currency', 'excerpt', 'firstSeenAt', 'id', 'lastSeenAt', 'location', 'payStated', 'postedAt', 'remote', 'salaryMax', 'salaryMin', 'seniority', 'skills', 'source', 'sourceLabel', 'sourceUrl', 'title'], 'only whitelisted fields');
+  assert.deepEqual(Object.keys(all[0]).sort(), ['category', 'claimed', 'company', 'currency', 'domainMatch', 'excerpt', 'firstSeenAt', 'id', 'lastSeenAt', 'location', 'payStated', 'postedAt', 'remote', 'salaryMax', 'salaryMin', 'seniority', 'skills', 'source', 'sourceLabel', 'sourceUrl', 'title'], 'only whitelisted fields');
   const gh = all.find((j) => j.source === 'greenhouse:acme')!;
   assert.match(gh.sourceUrl, /^https:\/\/boards\.greenhouse\.io\/acme\/jobs\/\d+$/);
   assert.equal(gh.sourceLabel, 'Greenhouse (acme)');

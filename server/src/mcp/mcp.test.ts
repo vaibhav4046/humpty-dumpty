@@ -27,7 +27,7 @@ class Web {
   async req(method: string, path: string, json?: unknown): Promise<{ status: number; body: Json }> {
     const res = await this.app.request(path, {
       method,
-      headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...(this.cookie ? { cookie: this.cookie } : {}) },
+      headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : { 'sec-fetch-site': 'same-origin' }), ...(this.cookie ? { cookie: this.cookie } : {}) },
       body: json !== undefined ? JSON.stringify(json) : undefined,
     });
     const set = res.headers.get('set-cookie');

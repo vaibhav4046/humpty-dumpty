@@ -57,7 +57,7 @@ export function getCandidateRecord(db: Db, id: string): (CandidateRecord & { ema
 
 interface JobRow {
   id: string; source: string; data: string; created_at: string; first_seen_at: string | null; last_seen_at: string | null;
-  status: string; links: string; claimed_by: string | null; dup_of: string | null; dedupe_key: string | null; miss_count: number;
+  status: string; links: string; claimed_by: string | null; domain_match?: number; dup_of: string | null; dedupe_key: string | null; miss_count: number;
 }
 
 /** The stored job plus provenance read from the row, so every API shape carries source, link-back and first/last seen. */
@@ -68,7 +68,7 @@ export function rowToJob(r: JobRow): Job {
   return {
     ...j, sourceLabel: label, sourceUrl: j.sourceUrl ?? j.url, firstSeenAt: r.first_seen_at ?? r.created_at, lastSeenAt: r.last_seen_at ?? r.created_at,
     payStated: !!(j.salaryMin && j.salaryMax), status: r.status === 'closed' ? 'closed' : 'open',
-    sources: links.length ? links : [{ source: r.source, label, url: j.url }], claimedBy: r.claimed_by,
+    sources: links.length ? links : [{ source: r.source, label, url: j.url }], claimedBy: r.claimed_by, domainMatch: !!r.domain_match,
     ...(r.source === 'seed' ? { isDemo: true } : {}),
   };
 }
@@ -147,8 +147,8 @@ export function dedupeJobs(db: Db): number {
 }
 
 /** The employer's verified claim marks all of that board's roles. */
-export function markClaimed(db: Db, source: string, userId: string | null): void {
-  db.run('UPDATE jobs SET claimed_by = ? WHERE source = ?', userId, source);
+export function markClaimed(db: Db, source: string, userId: string | null, domainMatch = false): void {
+  db.run('UPDATE jobs SET claimed_by = ?, domain_match = ? WHERE source = ?', userId, userId && domainMatch ? 1 : 0, source);
 }
 
 /** Guest-safe job view: no personal data, a short excerpt instead of the full text, and always the original link. */
@@ -157,7 +157,7 @@ export function toPublicJob(j: Job): PublicJob {
     id: j.id, title: j.title, company: j.company, location: j.location, remote: j.remote, seniority: j.seniority, category: j.category ?? 'other',
     skills: j.skills, salaryMin: j.salaryMin, salaryMax: j.salaryMax, currency: j.currency, payStated: !!(j.salaryMin && j.salaryMax),
     postedAt: j.postedAt, firstSeenAt: j.firstSeenAt ?? j.postedAt, lastSeenAt: j.lastSeenAt ?? j.postedAt,
-    source: j.source, sourceLabel: j.sourceLabel ?? sourceLabel(j.source), sourceUrl: j.sourceUrl ?? j.url, excerpt: j.description.slice(0, 240), claimed: !!j.claimedBy,
+    source: j.source, sourceLabel: j.sourceLabel ?? sourceLabel(j.source), sourceUrl: j.sourceUrl ?? j.url, excerpt: j.description.slice(0, 240), claimed: !!j.claimedBy, domainMatch: !!j.claimedBy && !!j.domainMatch,
   };
 }
 

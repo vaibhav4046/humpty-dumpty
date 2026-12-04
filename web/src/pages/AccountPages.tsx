@@ -10,6 +10,7 @@ import { useHealth } from '../hooks/useHealth';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
+import { DeleteAccountPanel } from './DeleteAccountPanel';
 import { McpConnectPanel } from './McpConnect';
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : 'something went wrong');
@@ -125,24 +126,15 @@ function ChangePasswordPanel() {
 }
 
 export function AccountPage() {
-  const { user, logout, refresh } = useAuth();
-  const nav = useNavigate();
+  const { user, refresh } = useAuth();
   const configured = emailConfigured(useHealth());
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   if (!user) return null;
 
   const resend = async () => {
     setError(''); setMsg('');
     try { await api.resendVerification(); setMsg('Sent. Check your inbox (and spam).'); await refresh(); } catch (e) { setError(errText(e)); }
-  };
-  const erase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true); setError('');
-    try { await api.deleteAccount(password); await logout(); nav('/', { replace: true }); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
 
   return (
@@ -155,6 +147,7 @@ export function AccountPage() {
         </dl>
         {!user.verified && <PixelButton size="sm" variant="secondary" onClick={() => void resend()}>Resend confirmation</PixelButton>}
         {msg && <p role="status" className="small">{msg}</p>}
+        {error && <p className="err" role="alert">{error}</p>}
       </PixelPanel>
 
       <ChangePasswordPanel />
@@ -163,23 +156,13 @@ export function AccountPage() {
 
       <PixelPanel title="Your data" tone="glass">
         <p className="small">Download everything this service holds about you as one JSON file: profile, tracker, votes, intros, messages, emails{user.role === 'company' ? ', roles and pipelines' : ''}.</p>
-        <a className="px-btn px-btn--secondary px-btn--sm" href="/api/me/export" download>Download my data</a>
+        <div className="row">
+          <a className="px-btn px-btn--secondary px-btn--sm" href="/api/me/export" download>Download my data</a>
+          {user.role === 'candidate' && <Link className="px-btn px-btn--secondary px-btn--sm" to="/humpty/privacy">Privacy and decisions</Link>}
+        </div>
       </PixelPanel>
 
-      <PixelPanel title="Delete my account" tone="glass">
-        <p className="small">This permanently deletes your profile{user.role === 'company' ? ', your roles (including any listed on the job board) and their pipelines' : ', your tracker and your introductions'}. It cannot be undone.</p>
-        {!confirm ? <PixelButton variant="secondary" onClick={() => setConfirm(true)}>Delete my account…</PixelButton> : (
-          <form className="stack" onSubmit={erase}>
-            <PixelInput label="Type your password to confirm" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-            {error && <p className="err" role="alert">{error}</p>}
-            <div className="row">
-              <PixelButton type="submit" loading={busy}>Delete everything</PixelButton>
-              <PixelButton variant="ghost" onClick={() => { setConfirm(false); setPassword(''); setError(''); }}>Cancel</PixelButton>
-            </div>
-          </form>
-        )}
-        {!confirm && error && <p className="err" role="alert">{error}</p>}
-      </PixelPanel>
+      <DeleteAccountPanel role={user.role} />
     </div>
   );
 }

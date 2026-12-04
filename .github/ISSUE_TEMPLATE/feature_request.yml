@@ -1,0 +1,49 @@
+name: Feature request
+description: Propose a change or an addition.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the six project rules in [CONTRIBUTING.md](https://github.com/vaibhav4046/humpty-dumpty/blob/main/CONTRIBUTING.md) first: consent first, no auto-apply, no phone-home, no invented facts, names never reach a score, say what was tested.
+        Changes that weaken them (for example contacting someone without their yes) will not be merged.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve, and for whom?
+      description: A candidate, an employer, an operator or a contributor. A real situation beats a feature name.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered, including doing nothing
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Candidate side (Humpty)
+        - Employer side (Dumpty)
+        - Matching and ranking
+        - Job sources and ATS readers
+        - MCP tools
+        - Voice
+        - Federation
+        - Deploy and hosting
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I would like to build this myself (I will wait for a reply before starting work on anything large).

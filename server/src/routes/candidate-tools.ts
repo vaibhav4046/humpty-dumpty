@@ -6,7 +6,7 @@ import type { AuthEnv } from '../auth.ts';
 import type { Db } from '../db.ts';
 import { embed } from '../embed.ts';
 import { fitAdvice } from '../fit.ts';
-import { realHttp } from '../ingest/http.ts';
+import { guardedHttp } from '../ingest/http.ts';
 import type { HttpFn } from '../ingest/http.ts';
 import { learnedAdjust } from '../learn.ts';
 import { completeChat, llmReady } from '../llm.ts';
@@ -21,7 +21,7 @@ import { HttpError, body } from './util.ts';
 /** Everything that touches the network or a model, swappable so tests never do. */
 export interface ToolDeps { http: HttpFn; guard: (url: string) => Promise<boolean>; draft: () => DraftFn | null }
 const modelDraft = (): DraftFn | null => (llmReady() ? (p) => completeChat([{ role: 'system', content: p.system }, { role: 'user', content: p.user }], { temperature: 0.2, maxTokens: 450 }) : null);
-export const toolDeps: ToolDeps = { http: realHttp, guard: isPublicHttpUrl, draft: modelDraft };
+export const toolDeps: ToolDeps = { http: guardedHttp, guard: isPublicHttpUrl, draft: modelDraft };
 
 const httpUrl = z.string().min(8).max(600).refine((s) => /^https?:\/\//i.test(s), 'must be an http(s) address');
 const livenessBody = z.object({ jobId: z.string().min(1).max(120).optional(), url: httpUrl.optional() })

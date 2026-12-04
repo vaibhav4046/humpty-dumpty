@@ -1,5 +1,6 @@
 import { Polite, parseRetryAfter, userAgent } from './ingest/http.ts';
 import type { HttpFn, HttpResult } from './ingest/http.ts';
+import { guardedFetch } from './netguard.ts';
 import { isPublicHttpUrl } from './services.ts';
 
 // The only code that talks to other instances. https only, no redirects, no credentials in the URL, public addresses only (the same guard
@@ -58,7 +59,7 @@ async function readCapped(res: Response, max: number): Promise<string> {
 }
 
 export function makeNet(o: NetOpts = {}): FedNet {
-  const f = o.fetchImpl ?? fetch;
+  const f = o.fetchImpl ?? (o.allowLocalhost ? fetch : guardedFetch); // peers are chosen by an admin but their DNS is not under our control
   const request = async (url: string, method: 'GET' | 'POST', json: unknown, timeoutMs: number, maxBytes: number): Promise<HttpResult> => {
     await checkUrl(url, o);
     const res = await f(url, {

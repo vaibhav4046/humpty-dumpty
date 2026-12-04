@@ -1,0 +1,25 @@
+/* Admin area, privacy page and cross-server intros. Reuses .card, .list, .row, .hc-* and the pixel kit; only what is new lives here. */
+.trust__h { font-size: var(--heading-lg, 18px); margin: 0; line-height: 1.4; }
+.trust-decision { display: flex; flex-direction: column; gap: 6px; }
+.trust-override { margin: 0; padding: 6px 8px; background: var(--px-cream); border-left: 6px solid var(--px-amber); }
+
+.adm-item { display: flex; flex-direction: column; gap: 8px; }
+.adm-item h4 { margin: 0; }
+.adm-field { display: flex; flex-direction: column; gap: 4px; }
+.adm-mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.85em; }
+.adm-wrap { overflow-wrap: anywhere; word-break: break-all; }
+.adm-item .xp__facts dd { overflow-wrap: anywhere; min-width: 0; }
+
+.adm-table { width: 100%; border-collapse: collapse; }
+.adm-table th, .adm-table td { text-align: left; padding: 8px 10px; border-bottom: 2px solid var(--px-ink); vertical-align: top; }
+.adm-table thead th { font-size: var(--text-sm); }
+.adm-table tbody th { font-weight: 700; white-space: nowrap; }
+
+.fed-intro-list { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 640px) {
+  .adm-table tbody th { white-space: normal; }
+  .adm-table, .adm-table tbody, .adm-table tr, .adm-table th, .adm-table td { display: block; }
+  .adm-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .adm-table tr { padding: 6px 0; border-bottom: 2px solid var(--px-ink); }
+  .adm-table th, .adm-table td { border-bottom: 0; padding: 2px 4px; }
+}

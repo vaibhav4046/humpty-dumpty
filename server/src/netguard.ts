@@ -1,4 +1,10 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
+import type { Transform } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 /** IPv4 ranges a server-side request must never reach: loopback, private, link-local (cloud metadata), CGNAT, reserved, multicast. [base, prefix bits] */
 const V4_BLOCKED: Array<[number, number]> = [
@@ -52,4 +58,75 @@ export function isPrivateIp(ip: string): boolean {
   if (h[0] === 0x2002) return blockedV4(embedded(h[1], h[2]));
   if ((h[0] & 0xfe00) === 0xfc00 || (h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0 || (h[0] & 0xff00) === 0xff00) return true; // ULA, link-local, site-local, multicast
   return h.every((x) => x === 0) || (h.slice(0, 7).every((x) => x === 0) && h[7] === 1);
+}
+
+// ---------------- DNS-rebinding-proof fetch ----------------
+// A guard that resolves a name, checks the answer and then lets the HTTP client resolve it again can be fooled by a DNS server that
+// answers "public" the first time and "127.0.0.1" the second. guardedFetch has no second resolution: the address that is checked is
+// the address that is connected to, because the check lives in the `lookup` the socket itself calls.
+
+export type Resolver = (host: string) => Promise<Array<{ address: string; family: number }>>;
+export interface GuardOpts {
+  /** DNS resolver; tests swap in one that changes its answer between calls */
+  resolve?: Resolver;
+  /** tests only: let a loopback fixture server through */
+  isPrivate?: (ip: string) => boolean;
+}
+const systemResolver: Resolver = (host) => dnsLookup(host, { all: true });
+
+type LookupCb = (err: Error | null, address: string | Array<{ address: string; family: number }>, family?: number) => void;
+/** `lookup` option for net/http: every answer, not just the first, must be public, otherwise the connection is refused. */
+export function guardedLookup(o: GuardOpts = {}): (host: string, options: { all?: boolean }, cb: LookupCb) => void {
+  const resolve = o.resolve ?? systemResolver;
+  const isPrivate = o.isPrivate ?? isPrivateIp;
+  return (host, options, cb) => {
+    resolve(host).then((addrs) => {
+      if (!addrs.length || addrs.some((a) => isPrivate(a.address))) return cb(new Error(`blocked: ${host} does not resolve to a public address`), '');
+      return options?.all ? cb(null, addrs) : cb(null, addrs[0].address, addrs[0].family);
+    }, (e: unknown) => cb(e instanceof Error ? e : new Error(String(e)), ''));
+  };
+}
+
+const MAX_HOPS = 5;
+const DECODERS: Record<string, () => Transform> = { gzip: createGunzip, deflate: createInflate, br: createBrotliDecompress };
+
+function once(u: URL, init: RequestInit, o: GuardOpts): Promise<Response> {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (isIP(host) && (o.isPrivate ?? isPrivateIp)(host)) return Promise.reject(new Error(`blocked: ${host} is not a public address`));
+  const headers = Object.fromEntries(new Headers(init.headers).entries());
+  const body = typeof init.body === 'string' ? init.body : undefined;
+  return new Promise((resolve, reject) => {
+    const send = u.protocol === 'https:' ? httpsRequest : httpRequest;
+    const req = send(u, { method: init.method ?? 'GET', headers: { 'accept-encoding': 'gzip, deflate, br', ...headers }, lookup: guardedLookup(o), signal: init.signal ?? undefined }, (res) => {
+      const out = new Headers();
+      for (const [k, v] of Object.entries(res.headers)) for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) out.append(k, x);
+      const decode = DECODERS[String(res.headers['content-encoding'] ?? '').toLowerCase()];
+      const status = res.statusCode ?? 0;
+      const bodyless = status < 200 || status === 204 || status === 205 || status === 304;
+      if (bodyless) res.resume();
+      resolve(new Response(bodyless ? null : (Readable.toWeb(decode ? res.pipe(decode()) : res) as ReadableStream), { status, headers: out }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+/**
+ * fetch() for URLs a user chose (webhooks, board and company checks, federation peers). Public addresses only, checked at connect time.
+ * Unlike fetch it does NOT follow redirects unless `redirect: 'follow'` is passed, and then every hop goes through the same check.
+ */
+export async function guardedFetch(input: string | URL, init: RequestInit & { guard?: GuardOpts } = {}): Promise<Response> {
+  let u = new URL(String(input));
+  let method = init.method ?? 'GET';
+  let body = init.body;
+  for (let hop = 0; ; hop++) {
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`unsupported scheme ${u.protocol}`);
+    const res = await once(u, { ...init, method, body }, init.guard ?? {});
+    const loc = res.headers.get('location');
+    if (init.redirect !== 'follow' || !loc || res.status < 300 || res.status > 399) return res;
+    if (hop >= MAX_HOPS) throw new Error('too many redirects');
+    void res.body?.cancel();
+    u = new URL(loc, u);
+    if (res.status !== 307 && res.status !== 308) { method = 'GET'; body = undefined; }
+  }
 }

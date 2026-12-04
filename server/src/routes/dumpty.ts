@@ -12,6 +12,7 @@ import { checkSchedulingUrl } from '../hiring.ts';
 import { logSignal } from '../learn.ts';
 import { matchCandidates } from '../matching.ts';
 import * as repo from '../repo.ts';
+import { capCards, cappedFields } from '../cardcap.ts';
 import { fireWebhooks, isPublicHttpUrl, requestIntro, runRoleDigest, searchForRole } from '../services.ts';
 import { getUserSettings } from '../settings.ts';
 import { uid } from '../text.ts';
@@ -112,8 +113,8 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     const role = own(c.get('user').id, c.req.param('id'));
     const excluded = new Set((JSON.parse(db.kvGet(`exclude:${role.id}`) ?? '[]') as string[]));
     const all = await searchForRole(db, role.id);
-    const candidates = all.filter((x) => x.stage === 'new' && !excluded.has(x.name.toLowerCase()));
-    return c.json({ candidates, ready: role.brief.completeness >= 0.3, blind: role.blind });
+    const { items: candidates, withheld } = capCards(db, c.get('user').id, role.id, all.filter((x) => x.stage === 'new' && !excluded.has(x.name.toLowerCase())));
+    return c.json({ candidates, ready: role.brief.completeness >= 0.3, blind: role.blind, ...cappedFields(withheld) });
   });
 
   const act = (name: 'save' | 'pass') => async (c: import('hono').Context<AuthEnv>) => {

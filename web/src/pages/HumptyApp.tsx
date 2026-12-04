@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { CandidateProfile, ChatEvent, ChatMessage, HeardChange } from '../../../shared/types';
 import { api } from '../api';
 import { candidateApi } from '../api.candidate';
@@ -106,7 +106,7 @@ export function HumptyApp() {
         </div>
       )}
       {tab === 'tracker' && <PixelPanel title="Tracker" tone="glass"><TrackerTab refreshKey={tick} /></PixelPanel>}
-      {tab === 'intros' && <PixelPanel title="Introductions" tone="glass"><IntrosTab refreshKey={tick} network={network} onNetwork={toggleNetwork} onChanged={bump} /></PixelPanel>}
+      {tab === 'intros' && <PixelPanel title="Introductions" tone="glass"><IntrosTab refreshKey={tick} network={network} onNetwork={toggleNetwork} onChanged={bump} /><p className="small muted"><Link to="/humpty/privacy">Requests from other servers, your privacy choices and the decisions made about you</Link></p></PixelPanel>}
       {tab === 'mock' && <PixelPanel title="Mock interview" tone="glass"><MockTab /></PixelPanel>}
       {tab === 'salary' && <PixelPanel title="Salary check" tone="glass"><SalaryTab /></PixelPanel>}
       {tab === 'settings' && <SettingsTab />}

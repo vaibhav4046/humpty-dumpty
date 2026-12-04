@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { CandidateMatch } from '../../../shared/types.ts';
 import { requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
+import { capCards, cappedFields } from '../cardcap.ts';
 import { BRIEF_ORDER, briefCompleteness } from '../brain/brief.ts';
 import type { BriefField } from '../brain/brief.ts';
 import type { Db } from '../db.ts';
@@ -96,8 +97,9 @@ export function hiringRoutes(db: Db): Hono<AuthEnv> {
 
   r.get('/roles/:id/shortlist', async (c) => {
     const role = own(c.get('user').id, c.req.param('id'));
-    const { items, unseen } = await shortlist(role.id);
-    return c.json({ candidates: items, unseen, ready: role.brief.completeness >= 0.3, blind: role.blind, pay: payCheck(role.brief, repo.allJobs(db)) });
+    const all = await shortlist(role.id);
+    const { items, withheld } = capCards(db, c.get('user').id, role.id, all.items);
+    return c.json({ candidates: items, unseen: items.filter((i) => i.unseen).length, ready: role.brief.completeness >= 0.3, blind: role.blind, pay: payCheck(role.brief, repo.allJobs(db)), ...cappedFields(withheld) });
   });
 
   r.post('/roles/:id/candidates/:cid/seen', (c) => {

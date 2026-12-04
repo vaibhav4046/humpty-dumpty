@@ -4,6 +4,7 @@ import { clientIp, rateLimit } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db.ts';
+import { sessionKey } from '../db.ts';
 import { buildMcpServer } from '../mcp/server.ts';
 import type { Call } from '../mcp/tools.ts';
 import { resolveAccessToken } from '../tokens.ts';
@@ -26,11 +27,11 @@ function loopback(db: Db, app: Hono<AuthEnv>, userId: string): { call: Call; end
     if (!REACHABLE.test(path)) throw new Error(`blocked path ${path}`);
     if (!token) {
       token = uid('mcp') + uid();
-      db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, Date.now() + 120_000);
+      db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', sessionKey(token), userId, Date.now() + 120_000);
     }
     const res = await app.request(path, {
       method,
-      headers: { cookie: `${config.cookieName}=${token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { cookie: `${config.cookieName}=${token}`, 'content-type': 'application/json' }, // always JSON: the CSRF check (auth.requireJson) wants it on body-less writes too
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
@@ -38,7 +39,7 @@ function loopback(db: Db, app: Hono<AuthEnv>, userId: string): { call: Call; end
     try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
     return { status: res.status, data };
   };
-  return { call, end: () => { if (token) db.run('DELETE FROM sessions WHERE token = ?', token); } };
+  return { call, end: () => { if (token) db.run('DELETE FROM sessions WHERE token = ?', sessionKey(token)); } };
 }
 
 /**

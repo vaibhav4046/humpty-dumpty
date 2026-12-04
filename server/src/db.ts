@@ -1,7 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { config, ensureDataDir } from './config.ts';
 import { PHASE5_SCHEMA } from './phase5.schema.ts';
+
+/**
+ * What the sessions table stores for a cookie value: its sha-256 behind an `h:` marker (a raw token is plain hex, so the marker is how the
+ * migration tells the two apart). A copy of the database or a backup therefore holds nothing that can be put in a cookie.
+ */
+export const sessionKey = (token: string): string => `h:${createHash('sha256').update(token).digest('hex')}`;
 
 type Param = string | number | bigint | null | Uint8Array;
 
@@ -58,6 +65,7 @@ CREATE TABLE IF NOT EXISTS cand_seen (role_id TEXT NOT NULL, candidate_id TEXT N
 CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, model TEXT NOT NULL, vec TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS card_views (owner_id TEXT NOT NULL, candidate_id TEXT NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (owner_id, candidate_id));
 CREATE TABLE IF NOT EXISTS auth_tokens (
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, expires_at INTEGER NOT NULL
 );
@@ -94,6 +102,7 @@ export class Db {
     add('jobs', 'dup_of', 'TEXT');
     add('jobs', 'links', "TEXT NOT NULL DEFAULT '[]'");
     add('jobs', 'claimed_by', 'TEXT');
+    add('jobs', 'domain_match', 'INTEGER NOT NULL DEFAULT 0');
     this.raw.exec(`
 CREATE TABLE IF NOT EXISTS boards (
   id TEXT PRIMARY KEY, provider TEXT NOT NULL, token TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL DEFAULT '',
@@ -123,6 +132,8 @@ CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT N
     // Phase 5: opt-in to being listed on other instances, plus the federation / review / audit tables (see phase5.schema.ts)
     add('candidates', 'federation_share', 'INTEGER NOT NULL DEFAULT 0');
     this.raw.exec(PHASE5_SCHEMA);
+    add('companies', 'domain_match', 'INTEGER NOT NULL DEFAULT 0');
+    migrateSessions(this);
   }
 
   run(sql: string, ...params: Param[]): void {
@@ -160,6 +171,13 @@ CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT N
   close(): void {
     this.raw.close();
   }
+}
+
+/** Hashes session tokens written by older versions, in place, so nobody is signed out. Safe to run any number of times. */
+export function migrateSessions(db: Db): void {
+  const raw = db.all<{ token: string }>("SELECT token FROM sessions WHERE token NOT LIKE 'h:%'");
+  if (!raw.length) return;
+  db.tx(() => { for (const { token } of raw) db.run('UPDATE sessions SET token = ? WHERE token = ?', sessionKey(token), token); });
 }
 
 export function openDb(path?: string): Db {
