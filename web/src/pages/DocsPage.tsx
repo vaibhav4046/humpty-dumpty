@@ -9,7 +9,8 @@ export function DocsPage() {
   useEffect(() => { api.health().then(setH).catch(() => undefined); }, []);
 
   return (
-    <PixelPanel title="How it works" tone="glass" className="prose">
+    <PixelPanel title="How it works" titleAs="p" tone="glass" className="prose">
+      <h1>How Humpty &amp; Dumpty works</h1>
       <h2>What this is</h2>
       <p>
         A standalone, open-source rebuild of the <em>behaviour</em> that Jack &amp; Jill publicly describes: a candidate agent (Humpty), a hiring agent (Dumpty) and a consent-based introduction between them.

@@ -1,6 +1,6 @@
 /* App layout on top of the pixel kit. Tokens come from styles/pixel.css. */
 
-.skip-link { position: absolute; left: -999px; top: 0; z-index: 100; background: var(--px-gold); color: var(--px-ink); padding: 8px 12px; font: 10px var(--font-pixel); }
+.skip-link { position: absolute; left: -999px; top: 0; z-index: 100; background: var(--px-gold); color: var(--px-ink); padding: 8px 12px; font: 12px var(--font-pixel); }
 .skip-link:focus { left: 8px; top: 8px; }
 
 .app-header {
@@ -13,9 +13,9 @@
 .brand { display: flex; align-items: flex-end; gap: 8px; color: inherit; text-decoration: none; }
 .brand canvas { margin-bottom: -2px; }
 .brand__name { font: 12px/1.2 var(--font-pixel); color: var(--px-gold); padding-bottom: 6px; }
-.brand__name small { color: var(--px-ivory); margin: 0 4px; font-size: 10px; }
+.brand__name small { color: var(--px-ivory); margin: 0 4px; font-size: 12px; }
 .app-nav { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
-.app-nav a { color: var(--px-ivory); text-decoration: none; padding: 6px 10px; font: 9px/1.4 var(--font-pixel); border: 2px solid transparent; }
+.app-nav a { color: var(--px-ivory); text-decoration: none; padding: 6px 10px; font: 12px/1.4 var(--font-pixel); border: 2px solid transparent; }
 .app-nav a:hover { color: var(--px-gold); }
 .app-nav a.active { border-color: var(--px-gold); color: var(--px-gold); }
 .app-user { display: flex; align-items: center; gap: 10px; }
@@ -40,7 +40,7 @@
 
 /* tabs (own simple implementation) */
 .tabbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; }
-.tabbar button { font: 9px/1.4 var(--font-pixel); padding: 9px 12px; background: var(--px-cream); color: var(--px-ink); border: 3px solid var(--px-ink); cursor: pointer; }
+.tabbar button { font: 12px/1.4 var(--font-pixel); padding: 9px 12px; background: var(--px-cream); color: var(--px-ink); border: 3px solid var(--px-ink); cursor: pointer; }
 .tabbar button[aria-selected='true'] { background: var(--px-gold); box-shadow: inset 0 -4px 0 var(--px-amber); }
 .tabbar button:hover { background: var(--px-butter); }
 
@@ -52,7 +52,7 @@
 .chat__form .px-field { flex: 1; margin: 0; }
 .chat__voice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; background: var(--px-cream); border: 3px solid var(--px-ink); }
 .chat__voice select { font: var(--text-sm) var(--font-body); background: var(--px-ivory); border: 2px solid var(--px-ink); padding: 2px 4px; }
-.chat__status { font: 8px/1.4 var(--font-pixel); color: var(--px-slate); text-transform: uppercase; }
+.chat__status { font: 12px/1.4 var(--font-pixel); color: var(--px-slate); text-transform: uppercase; }
 .mic-level { width: 90px; height: 10px; background: var(--px-ink); padding: 2px; }
 .mic-level i { display: block; height: 100%; background: var(--px-leaf); transition: width 60ms steps(2); }
 .interim { color: var(--px-slate); font-style: italic; min-height: 1.3em; }
@@ -60,7 +60,7 @@
 /* cards */
 .card { background: var(--px-ivory); border: 3px solid var(--px-ink); padding: 12px 14px; box-shadow: 4px 4px 0 rgb(21 16 43 / 0.35); }
 .card--hot { border-color: var(--px-brick-dark); }
-.card h4 { margin: 0 0 6px; font-size: 10px; }
+.card h4 { margin: 0 0 6px; font-size: 12px; }
 .card__head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .score { font: 16px var(--font-pixel); color: var(--px-pine); }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -70,7 +70,7 @@
 /* kanban */
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
 .board__col { background: rgb(255 246 223 / 0.75); border: 3px solid var(--px-ink); padding: 8px; min-height: 120px; }
-.board__col h4 { font-size: 9px; margin-bottom: 8px; }
+.board__col h4 { font-size: 12px; margin-bottom: 8px; }
 
 /* landing */
 .hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: center; padding: 18px 0 40px; }
@@ -82,7 +82,7 @@
 .hero__actors figure { margin: 0; text-align: center; max-width: 100%; }
 .hero__actors canvas { max-width: 100%; height: auto !important; }
 .hero > * { min-width: 0; }
-.hero__actors figcaption { font: 10px var(--font-pixel); color: var(--px-ink); background: var(--px-ivory); padding: 4px 8px; display: inline-block; margin-top: 8px; border: 2px solid var(--px-ink); }
+.hero__actors figcaption { font: 12px var(--font-pixel); color: var(--px-ink); background: var(--px-ivory); padding: 4px 8px; display: inline-block; margin-top: 8px; border: 2px solid var(--px-ink); }
 .steps { counter-reset: s; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .steps li { counter-increment: s; list-style: none; }
 .steps li::before { content: counter(s); display: inline-block; font: 14px var(--font-pixel); background: var(--px-gold); border: 3px solid var(--px-ink); padding: 6px 9px; margin-bottom: 8px; }
@@ -106,3 +106,5 @@
 
 .px-input-inline { font: var(--text-base) var(--font-body); background: var(--px-white); border: 3px solid var(--px-ink); padding: 4px 8px; color: var(--px-ink); }
 .px-input-inline:focus { outline: 3px solid var(--px-focus); }
+.steps h3 { font-size: 1em; margin: 0 0 6px; }
+.prose h1 { font-size: 1.5em; margin: 0 0 0.6em; }

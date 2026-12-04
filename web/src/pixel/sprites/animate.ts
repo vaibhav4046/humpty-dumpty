@@ -54,7 +54,7 @@ export function syntheticMouth(t: number): number {
 
 export function computeFrame(input: FrameInput): FrameSpec {
   const { state, defaultBrows, still = false } = input;
-  const t = still ? 0 : input.t;
+  const t = still ? 0 : Math.max(0, input.t); // negative time would index arrays out of range
   const tick = Math.floor(t / FRAME_MS);
   const blink = !still && blinking(t, input.blinkOffset ?? 0);
   const breathe = (period: number): 0 | 1 => (still ? 0 : (Math.floor(t / period) % 2) as 0 | 1);

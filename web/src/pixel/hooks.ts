@@ -20,6 +20,11 @@ export function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** Time only moves forward. The first rAF timestamp can precede performance.now(), which made elapsed negative and array lookups undefined. */
+export function advance(elapsed: number, now: number, prev: number): number {
+  return elapsed + Math.max(0, now - prev);
+}
+
 /**
  * requestAnimationFrame loop capped at `fps`. Pauses while the tab is hidden.
  * `cb` receives milliseconds since the loop started (hidden time excluded).
@@ -40,7 +45,7 @@ export function useFrameLoop(cb: (elapsedMs: number) => void, fps: number, activ
         prev = now;
         return;
       }
-      elapsed += now - prev;
+      elapsed = advance(elapsed, now, prev);
       prev = now;
       if (elapsed - last < step) return;
       last = elapsed;

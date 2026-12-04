@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
@@ -23,6 +23,11 @@ const signup = z.object({
   email: z.email().max(200), name: z.string().min(1).max(80), password: z.string().min(8).max(200),
   role: z.enum(['candidate', 'company']),
 });
+
+/** serveStatic resolves `root` against the process cwd, so derive it from the real dist path instead of assuming the cwd. */
+export function staticRoot(cwd: string, dist: string): string {
+  return relative(cwd, dist).replaceAll('\\', '/') || '.';
+}
 
 export function createApp(db: Db): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>();
@@ -103,7 +108,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   const index = resolve(config.webDist, 'index.html');
   if (existsSync(index)) {
     const html = readFileSync(index, 'utf8');
-    app.use('/*', serveStatic({ root: './web/dist', rewriteRequestPath: (p) => p }));
+    app.use('/*', serveStatic({ root: staticRoot(process.cwd(), config.webDist), rewriteRequestPath: (p) => p }));
     app.get('*', (c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'not found' }, 404) : c.html(html)));
   }
   app.notFound((c) => c.json({ error: 'not found' }, 404));

@@ -30,16 +30,16 @@ export function Landing() {
         </div>
       </section>
 
-      <PixelPanel title="How it works" tone="glass" className="section-gap">
+      <PixelPanel titleAs="h2" title="How it works" tone="glass" className="section-gap">
         <ol className="steps">
-          <li><h4>Talk it out</h4><p>Humpty interviews you by voice or text: role, skills, goals, dealbreakers, pay. Dumpty does the same for a role: must-haves, signals, anti-signals, the pitch.</p></li>
-          <li><h4>Get matched</h4><p>Transparent scoring: every match shows its reasons and gaps. Fit labels (Excellent, Strong, Good, Partial) instead of fake precision. Names are never read by the matcher.</p></li>
-          <li><h4>Say yes first</h4><p>Dumpty can request an intro. Humpty asks the candidate. Contact details are shared only after a yes. Declines are polite and final.</p></li>
+          <li><h3>Talk it out</h3><p>Humpty interviews you by voice or text: role, skills, goals, dealbreakers, pay. Dumpty does the same for a role: must-haves, signals, anti-signals, the pitch.</p></li>
+          <li><h3>Get matched</h3><p>Transparent scoring: every match shows its reasons and gaps. Fit labels (Excellent, Strong, Good, Partial) instead of fake precision. Names are never read by the matcher.</p></li>
+          <li><h3>Say yes first</h3><p>Dumpty can request an intro. Humpty asks the candidate. Contact details are shared only after a yes. Declines are polite and final.</p></li>
         </ol>
       </PixelPanel>
 
       <div className="grid-3 section-gap">
-        <PixelPanel title="For candidates" tone="cream">
+        <PixelPanel titleAs="h2" title="For candidates" tone="cream">
           <ul className="reasons">
             <li>Mock interviews with feedback</li>
             <li>Salary benchmark from real postings</li>
@@ -47,7 +47,7 @@ export function Landing() {
             <li>Opt in to be found, or stay private</li>
           </ul>
         </PixelPanel>
-        <PixelPanel title="For hiring" tone="cream">
+        <PixelPanel titleAs="h2" title="For hiring" tone="cream">
           <ul className="reasons">
             <li>Brief with version history and restore</li>
             <li>Shortlist with evidence per criterion</li>
@@ -56,7 +56,7 @@ export function Landing() {
             <li>Pipeline board and webhooks</li>
           </ul>
         </PixelPanel>
-        <PixelPanel title="Built to be hacked" tone="cream">
+        <PixelPanel titleAs="h2" title="Built to be hacked" tone="cream">
           <ul className="reasons">
             <li>Hono + SQLite + Node 24, no build step on the server</li>
             <li>Works with Ollama or any OpenAI-compatible server</li>

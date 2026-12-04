@@ -18,7 +18,7 @@
   border: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 10px/1.5 var(--font-pixel);
+  font: 12px/1.5 var(--font-pixel);
   text-transform: uppercase;
   cursor: pointer;
   user-select: none;
@@ -34,7 +34,7 @@
 .px-btn--sm {
   min-height: 36px;
   padding: 8px 12px 12px;
-  font-size: 8px;
+  font-size: 12px;
 }
 .px-btn--secondary {
   --bg: var(--px-cream);
@@ -117,8 +117,10 @@
   padding: 4px 8px 3px;
   background: var(--bg);
   color: var(--fg);
-  font: 8px/1.5 var(--font-pixel);
-  white-space: nowrap;
+  font: 12px/1.5 var(--font-pixel);
+  white-space: normal;
+  max-width: calc(100% - 4px);
+  overflow-wrap: anywhere;
   box-shadow:
     0 -2px 0 0 var(--px-ink),
     0 2px 0 0 var(--px-ink),
@@ -183,7 +185,7 @@
 }
 .px-meter__value {
   min-width: 4ch;
-  font: 10px/1 var(--font-pixel);
+  font: 12px/1 var(--font-pixel);
   text-align: right;
 }
 .px-meter__label {
@@ -198,7 +200,7 @@
   margin: 12px var(--px-u);
 }
 .px-field__label {
-  font: 10px/1.5 var(--font-pixel);
+  font: 12px/1.5 var(--font-pixel);
   color: var(--px-text);
 }
 .px-field__control {
@@ -273,7 +275,7 @@ textarea.px-field__control {
   border: 0;
   background: var(--px-surface-2);
   color: var(--px-text);
-  font: 10px/1.4 var(--font-pixel);
+  font: 12px/1.4 var(--font-pixel);
   cursor: pointer;
   box-shadow:
     0 calc(var(--px-u) * -1) 0 0 var(--px-line),

@@ -60,3 +60,22 @@ describe('computeFrame', () => {
     expect(computeFrame({ state: 'idle', t: 0, defaultBrows: 'think' }).brows).toBe('think');
   });
 });
+
+describe('time never goes backwards (first rAF frame can precede performance.now())', () => {
+  it('advance ignores a negative delta', async () => {
+    const { advance } = await import('./hooks');
+    expect(advance(0, 100, 103)).toBe(0);
+    expect(advance(50, 120, 100)).toBe(70);
+  });
+  it('every state yields a complete frame even for t < 0', () => {
+    const states: SpriteState[] = ['idle', 'listening', 'thinking', 'talking', 'happy', 'sleepy'];
+    for (const state of states) {
+      for (const t of [-5000, -1, 0]) {
+        const f = computeFrame({ state, t, defaultBrows: 'none' });
+        expect(Array.isArray(f.extras), `${state} t=${t}`).toBe(true);
+        expect(Number.isFinite(f.dy)).toBe(true);
+        for (const ex of f.extras) for (const v of Object.values(ex)) if (typeof v === 'number') expect(v).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+});

@@ -111,3 +111,10 @@ test('hiring API: home, questions answer/skip, shortlist, unseen, ownership', as
   const home1 = await call('a', 'GET', '/api/dumpty/home');
   assert.equal(home1.body.roles[0].newCandidates, sl2.body.unseen);
 });
+
+test('staticRoot works from any working directory (production assets must not fall through to index.html)', async () => {
+  const { staticRoot } = await import('./app.ts');
+  assert.equal(staticRoot('/repo/server', '/repo/web/dist'), '../web/dist');
+  assert.equal(staticRoot('/repo', '/repo/web/dist'), 'web/dist');
+  assert.equal(staticRoot('/repo/web/dist', '/repo/web/dist'), '.');
+});
