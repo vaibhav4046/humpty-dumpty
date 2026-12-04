@@ -9,12 +9,38 @@ import { pendingIntros } from '../consent.ts';
 import { applyVisaFilter, companyCards, toFeedItem, visaSignal } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
 import { passesFilters, searchQuery, topPay } from '../jobSearch.ts';
-import { learnedAdjust } from '../learn.ts';
+import { learnedAdjust, shouldExplore } from '../learn.ts';
 import { rememberShown, withChanges } from '../matchHistory.ts';
 import { matchJobs } from '../matching.ts';
 import * as repo from '../repo.ts';
 import { expressInterest } from '../services.ts';
+import { getUserSettings } from '../settings.ts';
+import { hash32 as hash } from '../text.ts';
 import { HttpError } from './util.ts';
+
+const DAY_MS = 86_400_000;
+const EXPLORE_MAX = 3;
+const EXPLORE_SLOTS = [3, 6, 9];
+
+/** The person's own "hide roles older than N days" setting. Tracked roles stay visible. Roles with no readable date stay too. */
+function freshJobs(jobs: Job[], days: number | null, tracked: Set<string>): Job[] {
+  if (days === null) return jobs;
+  const cutoff = Date.now() - days * DAY_MS;
+  return jobs.filter((j) => { const t = Date.parse(j.postedAt); return tracked.has(j.id) || !Number.isFinite(t) || t >= cutoff; });
+}
+
+/** A few off-profile roles (the ones the ranking hid as unrelated), picked deterministically, never ones that break a hard rule. At least one when any exist. */
+function pickExploration<T extends { job: Job }>(userId: string, pool: T[]): T[] {
+  const seed = new Date().toISOString().slice(0, 10);
+  const picked = pool.filter((_, i) => shouldExplore(userId, i, seed)).slice(0, EXPLORE_MAX);
+  return picked.length || !pool.length ? picked : [pool[hash(userId + seed) % pool.length]];
+}
+
+function mixIn<T>(items: T[], extras: T[]): T[] {
+  const out = [...items];
+  extras.forEach((x, i) => out.splice(Math.min(EXPLORE_SLOTS[i] ?? out.length, out.length), 0, x));
+  return out;
+}
 
 const idSet = (db: Db, table: 'tracker' | 'job_seen', userId: string): Set<string> =>
   new Set(db.all<{ job_id: string }>(`SELECT job_id FROM ${table} WHERE user_id = ?`, userId).map((r) => r.job_id));
@@ -27,19 +53,26 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
   async function context(userId: string, user: Parameters<typeof repo.getOrCreateCandidate>[1]) {
     const { profile } = repo.getOrCreateCandidate(db, user);
     const votes = new Map(db.all<{ job_id: string; vote: number }>('SELECT job_id, vote FROM job_votes WHERE user_id = ?', userId).map((v) => [v.job_id, v.vote]));
-    const corpus = repo.allJobs(db);
-    const ctx = { corpus, tracked: idSet(db, 'tracker', userId), seen: idSet(db, 'job_seen', userId), needsSponsorship: profile.needsSponsorship };
-    return { profile, votes, corpus, ctx, learned: learnedAdjust(db, userId) };
+    const everything = repo.allJobs(db);
+    const tracked = idSet(db, 'tracker', userId);
+    const settings = getUserSettings(db, userId);
+    const corpus = freshJobs(everything, settings.feed.hideOlderThanDays, tracked);
+    const ctx = { corpus: everything, tracked, seen: idSet(db, 'job_seen', userId), needsSponsorship: profile.needsSponsorship };
+    return { profile, votes, corpus, everything, ctx, learned: learnedAdjust(db, userId), exploration: settings.feed.exploration };
   }
 
   r.get('/feed', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 35, limit: 80 });
+    const { profile, votes, corpus, ctx, learned, exploration } = await context(u.id, u);
+    const ranked = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: exploration ? 0 : 35, limit: exploration ? corpus.length : 80 });
+    const matches = exploration ? ranked.filter((m) => m.score >= 35).slice(0, 80) : ranked;
     const live = withChanges(db, u.id, profile, matches.filter((m: JobMatch) => votes.get(m.job.id) !== -1));
     rememberShown(db, u.id, live);
     const all = applyVisaFilter(live.map((m) => toFeedItem(m, ctx)), profile);
-    const top = all.items.slice(0, 10);
+    const off = exploration
+      ? applyVisaFilter(pickExploration(u.id, ranked.filter((m) => m.hidden === 'unrelated' && votes.get(m.job.id) !== -1)).map((m) => ({ ...toFeedItem(m, ctx), exploration: true as const })), profile).items
+      : [];
+    const top = mixIn(all.items.slice(0, 10), off);
     const recent = [...all.items].sort((a, b) => Date.parse(b.job.postedAt) - Date.parse(a.job.postedAt) || b.score - a.score).slice(0, 40);
     return c.json({
       ready: profile.completeness >= 0.4, top, recent,
@@ -87,7 +120,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     const job = repo.getJob(db, c.req.param('id'));
     if (!job) throw new HttpError(404, 'job not found');
-    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
+    const { profile, votes, everything: corpus, ctx, learned } = await context(u.id, u);
     // Score against the whole corpus (TF-IDF is relative), so the number matches the list the user clicked from.
     const found = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
     if (!found) throw new HttpError(404, 'job not found');

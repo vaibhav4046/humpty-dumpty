@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { resolveTxt as dnsResolveTxt } from 'node:dns/promises';
 import type { Db } from './db.ts';
+import type { BoardRow } from './ingest/boards.ts';
 import { nowIso } from './db.ts';
 import { cleanDomain } from './ingest/boards.ts';
 import { fetchGuarded } from './ingest/detect.ts';
@@ -20,11 +21,31 @@ export class ClaimError extends Error {
 
 export interface ClaimDeps extends DetectDeps {
   resolveTxt?: (domain: string) => Promise<string[][]>;
+  /** cap for one DNS lookup (default 5s) and for the whole verification (default 10s); tests shrink them */
+  dnsTimeoutMs?: number;
+  totalTimeoutMs?: number;
+}
+
+export const DNS_TIMEOUT_MS = 5_000;
+export const VERIFY_TIMEOUT_MS = 10_000;
+const TRY_AGAIN = 'We could not reach DNS, try again in a minute. If it keeps happening, publish the proof at the well-known file URL instead.';
+
+/** Settles with the promise, or with `onTimeout` after `ms`. The slow promise is left to finish on its own. */
+function withTimeout<T>(p: Promise<T>, ms: number, onTimeout: T): Promise<T> {
+  let t: NodeJS.Timeout;
+  const timer = new Promise<T>((resolve) => { t = setTimeout(() => resolve(onTimeout), ms); });
+  return Promise.race([p, timer]).finally(() => clearTimeout(t));
 }
 
 /** The exact line the employer publishes. */
 export const claimProof = (secret: string): string => `humpty-verify=${secret}`;
 export const WELL_KNOWN_PATH = '/.well-known/humpty-verify.txt';
+
+/** Adopting a board does not claim it, so the adopter is remembered per user (kv, no migration) to list it later. */
+export function rememberAdoption(db: Db, userId: string, boardId: string): void {
+  const have = JSON.parse(db.kvGet(`adopted:${userId}`) ?? '[]') as string[];
+  if (!have.includes(boardId)) db.kvSet(`adopted:${userId}`, JSON.stringify([...have, boardId]));
+}
 
 export const getCompany = (db: Db, id: string): CompanyRow | undefined => db.get<CompanyRow>('SELECT * FROM companies WHERE id = ?', id);
 export const companyByDomain = (db: Db, domain: string): CompanyRow | undefined => db.get<CompanyRow>('SELECT * FROM companies WHERE domain = ?', domain.toLowerCase());
@@ -56,8 +77,11 @@ export function startClaim(db: Db, userId: string, companyId: string): { claim: 
   return { claim, company, proof: claimProof(claim.secret), txtHost: company.domain, wellKnownUrl: `https://${company.domain}${WELL_KNOWN_PATH}` };
 }
 
-async function dnsHasProof(domain: string, proof: string, resolve: (d: string) => Promise<string[][]>): Promise<boolean> {
-  try { return (await resolve(domain)).some((parts) => parts.join('').trim() === proof); } catch { return false; }
+type DnsResult = 'yes' | 'no' | 'timeout';
+
+async function dnsHasProof(domain: string, proof: string, resolve: (d: string) => Promise<string[][]>, ms: number): Promise<DnsResult> {
+  const look = Promise.resolve().then(() => resolve(domain)).then((recs): DnsResult => (recs.some((parts) => parts.join('').trim() === proof) ? 'yes' : 'no'), (): DnsResult => 'no');
+  return withTimeout(look, ms, 'timeout');
 }
 
 async function fileHasProof(domain: string, proof: string, deps: DetectDeps): Promise<boolean> {
@@ -65,13 +89,23 @@ async function fileHasProof(domain: string, proof: string, deps: DetectDeps): Pr
   return r?.status === 200 && r.body.split(/\r?\n/).some((l) => l.trim() === proof);
 }
 
-/** Checks DNS TXT first, then the well-known file. On success the company is marked claimed and its ATS roles carry the claim. */
-export async function verifyClaim(db: Db, userId: string, companyId: string, deps: ClaimDeps): Promise<{ verified: boolean; method: 'dns' | 'file' | null; company: CompanyRow }> {
+export interface VerifyResult { verified: boolean; method: 'dns' | 'file' | null; company: CompanyRow; reason?: 'dns_timeout' | 'timeout'; note?: string }
+
+/** Checks DNS TXT first, then the well-known file, each time-capped. On success the company is marked claimed and its ATS roles carry the claim. */
+export async function verifyClaim(db: Db, userId: string, companyId: string, deps: ClaimDeps): Promise<VerifyResult> {
   const { claim, company } = startClaim(db, userId, companyId);
   if (claim.status === 'verified' && company.claimed_by === userId) return { verified: true, method: (claim.method as 'dns' | 'file' | null) ?? null, company };
   const proof = claimProof(claim.secret);
-  const method = (await dnsHasProof(company.domain, proof, deps.resolveTxt ?? dnsResolveTxt)) ? 'dns' : (await fileHasProof(company.domain, proof, deps)) ? 'file' : null;
-  if (!method) return { verified: false, method: null, company };
+  const miss = (extra: Partial<VerifyResult> = {}): VerifyResult => ({ verified: false, method: null, company, ...extra });
+  const check = async (): Promise<VerifyResult | 'dns' | 'file'> => {
+    const dns = await dnsHasProof(company.domain, proof, deps.resolveTxt ?? dnsResolveTxt, deps.dnsTimeoutMs ?? DNS_TIMEOUT_MS);
+    if (dns === 'yes') return 'dns';
+    if (await fileHasProof(company.domain, proof, deps)) return 'file';
+    return dns === 'timeout' ? miss({ reason: 'dns_timeout', note: TRY_AGAIN }) : miss();
+  };
+  const res = await withTimeout(check(), deps.totalTimeoutMs ?? VERIFY_TIMEOUT_MS, miss({ reason: 'timeout', note: TRY_AGAIN }));
+  if (typeof res === 'object') return res;
+  const method = res;
   db.tx(() => {
     const taken = db.get<{ claimed_by: string | null }>('SELECT claimed_by FROM companies WHERE id = ?', companyId)?.claimed_by;
     if (taken && taken !== userId) throw new ClaimError(409, 'this company is already claimed by another account');
@@ -80,4 +114,39 @@ export async function verifyClaim(db: Db, userId: string, companyId: string, dep
     if (company.board_id) markClaimed(db, company.board_id, userId);
   });
   return { verified: true, method, company: getCompany(db, companyId)! };
+}
+
+export interface CompanyView {
+  name: string; domain: string; claimed: boolean;
+  boards: Array<{ id: string; provider: string; token: string; status: string; jobCount: number }>;
+  /** the employer's own Dumpty roles at this company */
+  roleCount: number; roles: Array<{ id: string; title: string }>;
+  /** open jobs read from the company's boards */
+  jobCount: number;
+}
+
+/** Everything one employer has: companies they claimed, started a claim on or adopted a board for, plus a group for every company name on their roles. */
+export function companiesFor(db: Db, userId: string): CompanyView[] {
+  const adopted = JSON.parse(db.kvGet(`adopted:${userId}`) ?? '[]') as string[];
+  const rows = db.all<CompanyRow>(
+    `SELECT DISTINCT c.* FROM companies c WHERE c.claimed_by = ? OR c.id IN (SELECT company_id FROM claims WHERE user_id = ?)${adopted.length ? ` OR c.board_id IN (${adopted.map(() => '?').join(',')})` : ''} ORDER BY c.created_at`,
+    userId, userId, ...adopted);
+  const roles = db.all<{ id: string; title: string; company: string }>('SELECT id, title, company FROM roles WHERE owner_id = ? ORDER BY created_at DESC', userId);
+  const out = new Map<string, CompanyView>();
+  const add = (name: string, domain: string, claimed: boolean, boardIds: string[]): void => {
+    const key = name.trim().toLowerCase();
+    const boards = boardIds.flatMap((id) => db.get<BoardRow>('SELECT * FROM boards WHERE id = ?', id) ?? []);
+    const view = out.get(key) ?? { name, domain, claimed, boards: [], roleCount: 0, roles: [], jobCount: 0 };
+    view.boards.push(...boards.map((b) => ({ id: b.id, provider: b.provider, token: b.token, status: b.status, jobCount: b.job_count })));
+    view.jobCount += boards.reduce((n, b) => n + b.job_count, 0);
+    out.set(key, { ...view, domain: view.domain || domain, claimed: view.claimed || claimed });
+  };
+  for (const c of rows) add(c.name || c.domain, c.domain, c.claimed_by === userId, c.board_id ? [c.board_id] : []);
+  for (const r of roles) {
+    if (!out.has(r.company.trim().toLowerCase())) add(r.company, '', false, []);
+    const v = out.get(r.company.trim().toLowerCase())!;
+    v.roles.push({ id: r.id, title: r.title });
+    v.roleCount = v.roles.length;
+  }
+  return [...out.values()];
 }

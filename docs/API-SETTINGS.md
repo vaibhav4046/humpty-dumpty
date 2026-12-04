@@ -20,7 +20,7 @@ Both return the same shape. PATCH takes any subset of the settings (nested keys 
       "quietHours": { "enabled": false, "start": "22:00", "end": "08:00", "timezone": "UTC" }
     },
     "feed": { "hideOlderThanDays": null, "exploration": true, "learnedRanking": true },
-    "hiring": { "blindFirst": false }
+    "hiring": { "blindFirst": true }
   },
   "meta": { "emailAvailable": false, "isAdmin": true, "role": "candidate" }
 }
@@ -31,16 +31,18 @@ Example PATCH body: `{ "autopilot": { "enabled": true }, "notifications": { "qui
 | Key | Type / allowed values | Default | Meaning |
 |---|---|---|---|
 | `autopilot.enabled` | boolean | `false` | Opt-in. Humpty re-matches in the background and notifies you about new matches. |
-| `notifications.digest` | `"off"` \| `"daily"` \| `"weekly"` | `"daily"` | Minimum gap between autopilot notifications. `off` = autopilot never notifies. |
+| `notifications.digest` | `"off"` \| `"daily"` \| `"weekly"` | `"daily"` | Minimum gap between autopilot notifications. `off` = autopilot never notifies, and the scheduled match digest (`HD_DIGEST_HOURS`) skips this person. `daily` and `weekly` are not applied to that scheduled digest. |
 | `notifications.minFit` | `"Excellent"` \| `"Strong"` \| `"Good"` | `"Strong"` | Lowest fit label that may trigger a notification. |
 | `notifications.channel` | `"in-app"` \| `"email"` | `"in-app"` | `email` is refused with 400 unless `meta.emailAvailable` is true. |
 | `notifications.quietHours.enabled` | boolean | `false` | No notifications inside the window; held ones go out afterwards. |
 | `notifications.quietHours.start` / `.end` | `"HH:MM"` 24-hour | `"22:00"` / `"08:00"` | Window may wrap midnight. Start is inclusive, end exclusive. |
 | `notifications.quietHours.timezone` | IANA name, e.g. `Europe/London` | `"UTC"` | Use `Intl.DateTimeFormat().resolvedOptions().timeZone` from the browser. |
-| `feed.hideOlderThanDays` | integer 1..365 or `null` | `null` | Autopilot hides postings older than this. (The feed can use the same value.) |
-| `feed.exploration` | boolean | `true` | Allow about 1 in 10 results from outside the learned ranking. |
+| `feed.hideOlderThanDays` | integer 1..365 or `null` | `null` | Hides postings older than this in the feed, search, home and companies, and in autopilot. Jobs you track and direct links stay visible. |
+| `feed.exploration` | boolean | `true` | When on, `/feed` `top` gets 1 to 3 off-profile jobs at positions 3, 6 and 9, flagged `exploration: true`. Picked deterministically per day. Dealbreaker, seniority and visa-blocked jobs are never explored. |
 | `feed.learnedRanking` | boolean | `true` | Personal learning on/off. Off also stops recording signals. |
-| `hiring.blindFirst` | boolean | `false` | Employers: hide candidate names until after the shortlist step. |
+| `hiring.blindFirst` | boolean | `true` | New roles start blind (names hidden) when on. The per-role `blind` flag (`PATCH /api/dumpty/roles/:id`) still overrides it. People who saved settings before this default changed keep their stored value. |
+
+Employer notification settings (`notifications.digest` and `channel` on a company account) are saved but role digests do not read them yet. An employer can send a digest for one role with `POST /api/dumpty/roles/:id/digest`.
 
 `meta.emailAvailable` says whether this server can send email at all; disable the "email" option in the UI when false. `meta.isAdmin` says whether to show the operator screen. The mock-interview language setting is not part of this object and is unchanged.
 

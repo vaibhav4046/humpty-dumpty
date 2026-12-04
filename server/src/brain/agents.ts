@@ -333,6 +333,7 @@ export async function* dumptyTurn(ctx: AgentCtx, user: User, roleId: string, tex
   const raw = await extraction;
   if (raw) {
     const llmPatch = sanitizeBriefPatch(raw, text);
+    if (patch.remote) delete llmPatch.remote; // the rules read "Leeds or remote" right; the model must not flatten it to remote
     if (Object.keys(llmPatch).length) {
       brief = mergeBrief(brief, llmPatch, skipped);
       repo.saveBrief(db, roleId, brief);

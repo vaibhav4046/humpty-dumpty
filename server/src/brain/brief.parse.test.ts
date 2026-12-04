@@ -5,7 +5,7 @@ import type { ChatEvent, User } from '../../../shared/types.ts';
 import { openDb } from '../db.ts';
 import * as repo from '../repo.ts';
 import { acknowledgeBriefChange, dumptyTurn, ensureGreeting } from './agents.ts';
-import { briefFilled, emptyBrief, extractBriefPatch, mergeBrief, nextBriefField } from './brief.ts';
+import { briefFilled, draftPitch, emptyBrief, extractBriefPatch, mergeBrief, nextBriefField } from './brief.ts';
 
 process.env.HD_LLM = 'off';
 
@@ -128,4 +128,17 @@ test('history alone also catches up when a form changed the brief', async () => 
   repo.saveBrief(db, role.id, mergeBrief({ ...cur, salaryMin: 60000, salaryMax: 70000 }, {}));
   const hist = await ensureGreeting(db, boss, 'dumpty', role.id);
   assert.match(hist[hist.length - 1].text, /saved|thanks|noted|%/i, hist[hist.length - 1].text);
+});
+
+test('"Leeds or remote UK" is hybrid (either), and the pitch says "Leeds or remote", not "Fully remote"', () => {
+  const p = extractBriefPatch('Based in Leeds or remote UK.', 'where', emptyBrief('Senior Backend Engineer'));
+  assert.equal(p.remote, 'hybrid');
+  assert.equal(p.remoteOk, true);
+  const b = mergeBrief({ ...emptyBrief('Backend Engineer'), roleSummary: 'Build the payments core for our platform.', criteria: [{ id: 'a', label: 'Go', weight: 5, must: true }, { id: 'b', label: 'SQL', weight: 3, must: false }] }, p);
+  assert.match(draftPitch(b, 'Acme'), /Leeds or remote/);
+  assert.doesNotMatch(draftPitch(b, 'Acme'), /Fully remote|\(hybrid\)/);
+  // plain remote and plain hybrid are unchanged
+  assert.equal(extractBriefPatch('Fully remote role.', 'where', emptyBrief('X')).remote, 'remote');
+  assert.equal(extractBriefPatch('Leeds, hybrid.', 'where', emptyBrief('X')).remoteOk, undefined);
+  assert.equal(extractBriefPatch('Remote or hybrid, Leeds.', 'where', emptyBrief('X')).remote, 'any');
 });

@@ -21,7 +21,7 @@ import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { supplyRoutes } from './routes/supply.ts';
-import { registrationOpen } from './settings.ts';
+import { isAdmin, registrationOpen } from './settings.ts';
 import { HttpError, body } from './routes/util.ts';
 import { runAllDigests } from './services.ts';
 
@@ -118,8 +118,10 @@ export function createApp(db: Db): Hono<AuthEnv> {
     return c.json({ results: await scanLiveJobs(db) });
   });
 
-  app.post('/api/admin/reprobe', requireUser(db), async (c) => c.json(await probeLlm()));
-  app.post('/api/digest/run', requireUser(db), async (c) => c.json(await runAllDigests(db)));
+  // instance-wide actions: the server admin only (digest/run mails every user)
+  const adminOnly = (u: Parameters<typeof isAdmin>[1]): void => { if (!isAdmin(db, u)) throw new HttpError(403, 'only the server admin can do this'); };
+  app.post('/api/admin/reprobe', requireUser(db), async (c) => { adminOnly(c.get('user')); return c.json(await probeLlm()); });
+  app.post('/api/digest/run', requireUser(db), async (c) => { adminOnly(c.get('user')); return c.json(await runAllDigests(db)); });
 
   // ----- static web app (production build) -----
   const index = resolve(config.webDist, 'index.html');

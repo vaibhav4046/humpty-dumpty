@@ -10,15 +10,22 @@ This is the checklist for running a public instance. What is **verified** and wh
 docker compose up -d --build
 ```
 
-**Plain Node 24** (verified):
+**Plain Node 24** (run on the author's machine):
 
 ```powershell
 npm ci
 npm run build
+$env:NODE_ENV = "production"; $env:HD_DEMO_DATA = "off"; $env:HD_ADMIN_EMAIL = "you@example.com"
 $env:HD_HOST = "0.0.0.0"; $env:HD_DATA_DIR = "D:\hd-data"; npm start
 ```
 
 State is one SQLite file (`humpty.db`) in `HD_DATA_DIR`. Back it up (section 7). To pick a host, see the comparison table in section 2.
+
+**Three settings to make before real people sign up**
+
+- `HD_DEMO_DATA=off`. In `auto` mode the 48 fictional demo jobs and 96 fictional demo candidates are shown when the server binds to localhost **or** `NODE_ENV` is not `production` (`server/src/config.ts`). The Docker image sets `NODE_ENV=production` and a non-local `HD_HOST`, so demo data is off there. A plain `npm start` with `HD_HOST=0.0.0.0` and no `NODE_ENV` still shows demo data. Setting `off` explicitly removes the doubt.
+- `HD_ADMIN_EMAIL`. If it is empty, the **first account ever registered** is the admin (it can close sign-ups and change instance settings). On a public server, register your own account first, or set this variable.
+- Mail (section 4). Without it, password-reset and confirmation links appear only in the server log.
 
 ## 2. Where to host it (honest comparison)
 
@@ -59,7 +66,7 @@ With `on`, session cookies get `Secure` and the server sends HSTS when the proxy
 
 ## 4. Real email
 
-Without any mail setting every email stays in the in-app outbox (fine for trying it out, useless for real users). `GET /api/health` reports `emailConfigured: false` and `mail.notice: "email is not configured on this server"` so the web app can warn people that a reset link will not arrive.
+Without any mail setting every email stays in the in-app outbox (fine for trying it out, useless for real users). Password-reset and confirmation links are also printed to the server log, so the operator can read them (`[hd] reset link for ... (no SMTP configured)`). `GET /api/health` reports `emailConfigured: false` and `mail.notice: "email is not configured on this server"` so the web app can warn people that a reset link will not arrive.
 
 **SMTP**
 
@@ -135,15 +142,31 @@ When the endpoint is hosted (a preset, or any non-private host), every message i
 
 ## 6. Real jobs
 
-On start and every `HD_JOBSCAN_HOURS` (24) the server pulls the public Remotive, Arbeitnow and Jobicy feeds. Add company boards that publish their openings through public Greenhouse, Lever or Ashby endpoints:
+The background scanner and manual scans (`POST /api/jobs/scan`) run only when `HD_LIVE_JOBS` is `on`. Board detection and adoption by employers still make requests either way.
+
+**What runs.** At start, the server scans the first `HD_SCAN_FIRST_BATCH` (40) boards plus the aggregator feeds, in the background (startup is not blocked). Boards never checked before keep being drained every 10 minutes. Then a normal cycle runs every `HD_JOBSCAN_HOURS` (24) and takes the next `HD_SCAN_BATCH` (60) due boards. With the 173 seed boards, a fresh install therefore fills over several cycles, not instantly.
+
+**Employer boards (ATS).** The registry starts from `server/seed/boards.seed.json` (173 boards: 105 Greenhouse, 38 Ashby, 15 Lever, 12 SmartRecruiters, 3 Recruitee). Readers exist for Greenhouse, Lever (and Lever EU), Ashby, SmartRecruiters, Recruitee, Teamtailor and Personio. Workable links are recognised but not readable. Add boards with:
 
 ```
 HD_BOARDS=greenhouse:gitlab,lever:spotify,ashby:ramp
 ```
 
-(the part after the colon is the company's board name in its careers URL). Postings that leave a feed are removed on the next scan unless someone is tracking them. Postings keep their source and a link back to the employer.
+(the part after the colon is the company's board name in its careers URL), or `HD_BOARDS_FILE` (your own JSON list), or `HD_BOARDS_URL` (a JSON list fetched at most every 6 hours). A board that answers 404 three times is marked dead and rechecked after 30 days. A truncated read (`HD_BOARD_MAX_JOBS`, 1000) never closes postings it did not reach.
 
-Employers who sign up can list their own roles: Dumpty, Settings, "List this role". Candidates see the summary and pitch only; criteria, signals and anti-signals stay private. Applying is the candidate's consent: the employer then receives the profile summary and contact details.
+**Aggregators.** Remotive (at most every 6 hours), Arbeitnow and Jobicy (hourly). Each keeps its provider and links back to the provider's posting. They are never shown on the guest-visible `GET /api/public/jobs`, which lists employer-sourced roles only.
+
+**Politeness.** One request at a time per host, a gap of about a second between requests, back-off on 429 and 5xx, and the `User-Agent` carries `HD_CONTACT_URL`. Set it to a page where providers can reach you.
+
+**Clean-up.** Postings that leave a feed or board are closed on the next scan. The same role from two sources is merged and the employer's own ATS wins. Opening a role in Explore does a quick live check against the provider (cached for hours; an unclear answer means "unknown", never "closed").
+
+**Operator switches.** The admin account can change demo mode, open sign-ups, scan cadence and enabled sources in Settings (`/api/admin/settings`). Demo mode applies at once. Scan cadence and sources apply after a restart, and per-source switching is stored but not yet read by the scanner (see `docs/API-SETTINGS.md`).
+
+**Employers on your instance** can bring their own jobs: Dumpty, "Bring your roles" (`/dumpty/bring`), paste a careers URL or domain. The server detects the board (20 detections an hour per user), previews it, and on adopt (10 an hour) registers and scans it at once. To mark the company as claimed, the employer publishes the line `humpty-verify=<secret>` either as a DNS TXT record on the domain or as a plain-text file at `https://<domain>/.well-known/humpty-verify.txt`. Verification checks DNS first, then the file, and is limited to 30 tries an hour. Detection and file checks refuse private and loopback addresses.
+
+Employers can also list a role they wrote themselves: open the role in Dumpty, go to the "Fairness & hooks" tab and switch on "Visible to candidates". It needs a brief with at least one skill and 50% completeness, and a confirmed email when mail is on. Candidates see the summary and pitch only. Criteria, signals and anti-signals stay private. Applying is the candidate's consent: the employer then receives the profile summary and contact details.
+
+**Finding more boards.** `node scripts/discover-boards.mjs [--hn] [--verify]` looks for supported board links in the jobs already stored (and, with `--hn`, in the latest "Ask HN: Who is hiring?" thread) and writes `data/boards.candidates.json` for you to review. It never edits the seed file.
 
 ## 7. Backups, and restore on ephemeral hosts
 
@@ -167,13 +190,17 @@ Every account has **Account, Download my data** (JSON) and **Delete my account**
 
 ## 9. All settings in one table
 
+Read from `server/src/config.ts` on 2026-12-04. Everything is read once at start, so a restart applies a change. The admin screen can override demo mode, sign-ups, scan cadence and sources (see `docs/API-SETTINGS.md`).
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8787` | server port |
 | `HD_HOST` | `127.0.0.1` | bind address (`0.0.0.0` in containers) |
 | `HD_DATA_DIR` | `./data` | SQLite location |
-| `HD_PUBLIC_URL` | `http://localhost:8787` | base URL in emailed links |
+| `HD_PUBLIC_URL` | `http://localhost:<PORT>` | base URL in emailed links |
 | `HD_TRUST_PROXY` | `off` | `on` only behind your own proxy |
+| `HD_ADMIN_EMAIL` | empty | operator account. Empty = the first registered account is admin |
+| `HD_DEMO_DATA` | `auto` | `auto`, `on`, `off`: fictional demo jobs and candidates (`auto` = on when bound to localhost or `NODE_ENV` is not `production`) |
 | `HD_LLM` | `auto` | `auto` (Ollama, then configured endpoint, then rules brain), `ollama`, `openai`, `off` |
 | `HD_OLLAMA_URL` | `http://localhost:11434` | where `auto` looks for Ollama |
 | `HD_LLM_URL` | `http://localhost:11434` | model server base URL (`ollama` mode, or the OpenAI-compatible endpoint); trailing `/v1` is fine |
@@ -192,15 +219,23 @@ Every account has **Account, Download my data** (JSON) and **Delete my account**
 | `HD_MAIL_HTTP_TOKEN` | empty | bearer token / API key for the mail endpoint |
 | `HD_MAIL_PROVIDER` | `generic` | `generic` JSON shape or `resend` |
 | `HD_MAIL_FROM` | `Humpty & Dumpty <no-reply@localhost>` | From header |
+| `HD_LIVE_JOBS` | `on` | pull public job sources; anything other than `on` stays offline |
+| `HD_JOBSCAN_HOURS` | `24` | hours between scan cycles (0 = no recurring cycle) |
+| `HD_BOARDS` | empty | extra ATS boards, `provider:token,...` |
+| `HD_BOARDS_FILE` | `server/seed/boards.seed.json` | board registry seed (JSON array of `{provider, token, company, domain}`) |
+| `HD_BOARDS_URL` | empty | optional URL of a shared board list, fetched at most every 6 hours |
+| `HD_SCAN_FIRST_BATCH` | `40` | boards scanned right after boot |
+| `HD_SCAN_BATCH` | `60` | boards scanned per cycle |
+| `HD_BOARD_MAX_JOBS` | `1000` | cap per board (reported as truncated) |
+| `HD_CONTACT_URL` | the project's repository URL | sent in the `User-Agent` of outbound job requests; set your own |
+| `HD_DIGEST_HOURS` | `24` | hours between digests; 0 disables |
+| `HD_AUTOPILOT_HOURS` | `1` | hours between autopilot runs (opt-in users only); 0 disables; fractions allowed |
+| `HD_SLACK_WEBHOOK` | empty | Slack incoming webhook that gets one line per pipeline event |
 | `HD_BACKUP_HOURS` | `0` | automatic backups every N hours; 0 = off |
 | `HD_BACKUP_URL` | empty | off-host backup object (HTTPS PUT/GET); restore-on-boot when the database is missing |
 | `HD_BACKUP_TOKEN` | empty | bearer token for `HD_BACKUP_URL` |
-| `HD_BOARDS` | empty | public ATS boards, e.g. `greenhouse:gitlab,lever:spotify` |
-| `HD_LIVE_JOBS` | `on` | pull public job feeds; `off` stays offline |
-| `HD_JOBSCAN_HOURS` | `24` | hours between feed scans |
-| `HD_DIGEST_HOURS` | `24` | hours between digests; 0 disables |
 
-Other settings added by other work (job registry, demo data) are documented where they are implemented; this table covers the brain, email, embeddings and backup settings.
+Also read, but not part of `config.ts`: `NODE_ENV` (only for `HD_DEMO_DATA=auto`) and `HD_SEED_INTRO_MS` (default `4000`: how long a demo candidate takes to "answer" an intro; mainly for tests). The dev server (`npm run dev`) also reads `HD_WEB_PORT` (default `5173`) and `HD_API` (default `http://localhost:8787`).
 
 ## 10. The deploy templates
 
@@ -211,10 +246,35 @@ All four are **unrun**: the author had no Docker and no cloud account.
 - `deploy/oracle/cloud-init.yaml`: installs Docker from Ubuntu packages, clones this repo, starts compose with `HD_BACKUP_HOURS=24`. No secrets inline: you edit `/opt/humpty-dumpty/.env` afterwards. Open the ports in Oracle's security list and the VM's iptables yourself.
 - `.devcontainer/devcontainer.json`: Node 24 and forwarded ports 5173 and 8787, for "Open in Codespaces". Codespaces port visibility defaults to private; this was not tested.
 
-The `Dockerfile` now starts as root only to `chown` the data directory (platform volumes mount root-owned) and then drops to the `node` user with `setpriv`. That entrypoint was syntax-checked and its non-root branch run on the author's machine; the root branch was not.
+The `Dockerfile` is a two-stage build. It starts as root only to `chown` the data directory (platform volumes mount root-owned) and then drops to the `node` user with `setpriv`. It sets `NODE_ENV=production`, `HD_HOST=0.0.0.0` and `HD_DATA_DIR=/data`, so demo data is off by default in the image. That entrypoint was syntax-checked and its non-root branch run on the author's machine; the root branch was not. The compose file defaults `HD_BACKUP_HOURS` to 24.
 
 ## 11. What is verified and what is not
 
-Verified by automated tests on the author's machine: SMTP client against a local fake server (auth, UTF-8, header-injection guard, retry/give-up), the HTTP mail sender (generic and Resend-shaped) against a local fake endpoint, `/api/health` fields, reset and verification flows, listing and apply flow, export and delete, feed mappers against hand-written samples of each feed shape, pruning, backups, upload and restore-on-boot against a local fake storage server (also run end to end through `index.ts` once), the LLM layer (URL normalisation in every shape, `auto` mode, re-probe, presets, the Gemini acknowledgement, redaction on the hosted path) against local fake OpenAI-compatible and Ollama servers, the embedding fallbacks with a stub embedder, proxy-aware client IP. One live fetch of Remotive and Arbeitnow was done on 2026-12-02 and of Greenhouse, Lever, Ashby and Jobicy on 2026-12-04 to confirm the response shapes.
+The "verified" items come from the author's own runs and from the test files in `server/src/*.test.ts` and `web/src`. This documentation pass read the code to check every claim in the docs, but it did not re-run the test suite. Test files also exist for matching, settings, learning and autopilot (`matching*.test.ts`, `settings.test.ts`, `learn.test.ts`, `autopilot.test.ts`); this document does not claim they pass.
 
-**Not verified:** the Dockerfile (including the new entrypoint's root branch), compose file, `render.yaml`, `fly.toml`, the Oracle cloud-init and the devcontainer (no Docker, no cloud account); the GitHub Actions workflow; delivery through a real SMTP provider (STARTTLS and implicit TLS) or a real HTTP mail provider including Resend; any hosted LLM (no key exists, preset URLs and model ids are from research notes); the real `@huggingface/transformers` model download and inference; upload and restore against real S3-compatible storage; running behind a real reverse proxy; load (single process, SQLite, not load-tested); voice in production (needs HTTPS for the microphone).
+### Verified (by automated tests on the author's machine)
+
+- SMTP client against a local fake server: auth, UTF-8, header-injection guard, retry and give-up.
+- HTTP mail sender (generic and Resend-shaped) against a local fake endpoint.
+- `/api/health` fields, reset and verification flows, listing and apply flow, export and delete.
+- Feed mappers against hand-written samples of each feed shape, pruning.
+- Backups, upload and restore-on-boot against a local fake storage server (also run end to end through `index.ts` once).
+- The LLM layer against local fake OpenAI-compatible and Ollama servers: URL normalisation in every shape, `auto` mode, re-probe, presets, the Gemini acknowledgement, redaction on the hosted path.
+- Embedding fallbacks with a stub embedder; proxy-aware client IP.
+- Live fetches to confirm response shapes: Remotive and Arbeitnow on 2026-12-02, and Greenhouse, Lever, Ashby and Jobicy on 2026-12-04.
+
+### Not verified (never run, or no record that it was)
+
+- The **Dockerfile** (including the entrypoint's root branch), **compose file**, **`render.yaml`**, **`fly.toml`**, the **Oracle cloud-init** and the **devcontainer**. No Docker and no cloud account were available.
+- The **GitHub Actions workflow**.
+- Delivery through a **real SMTP provider** (STARTTLS and implicit TLS) or a **real HTTP mail provider**, including Resend.
+- Any **hosted LLM**. No key exists. Preset URLs and model ids come from research notes, and two base URLs (OpenRouter, Cerebras) were not confirmed on the vendors' pages.
+- The real `@huggingface/transformers` model download and inference.
+- Upload and restore against **real S3-compatible storage**.
+- Running behind a **real reverse proxy**.
+- **Load**: single process, SQLite, not load-tested.
+- **Voice in production** (the microphone needs HTTPS).
+- **Live readers** for SmartRecruiters, Recruitee, Teamtailor and Personio (the live check above did not list them), and whether all 173 seed boards still answer. A board that returns 404 three times is marked dead automatically.
+- **Company claims** against real DNS and real websites (DNS TXT and the `.well-known` file).
+- **Autopilot over days** of real use, and its email channel with a real mail provider.
+- Settings that are stored but not applied by the server yet: the weekly digest frequency (both sides) and, until a restart, scan cadence and per-source switches (see `docs/API-SETTINGS.md`).

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ClaimError, ensureCompany, startClaim, verifyClaim } from '../claims.ts';
+import { ClaimError, ensureCompany, rememberAdoption, startClaim, verifyClaim } from '../claims.ts';
 import type { ClaimDeps } from '../claims.ts';
 import { clientIp, rateLimit, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
@@ -19,6 +19,9 @@ export interface SupplyDeps {
   http: HttpFn;
   guard: (url: string) => Promise<boolean>;
   resolveTxt?: ClaimDeps['resolveTxt'];
+  /** overrides for the claim verification time caps (tests) */
+  dnsTimeoutMs?: number;
+  totalTimeoutMs?: number;
 }
 export const supplyDeps: SupplyDeps = { polite: sharedPolite, http: realHttp, guard: isPublicHttpUrl };
 
@@ -61,7 +64,7 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
     if (!preview) return c.json({ found: true, provider, token, supported: true, live: false, note: 'that board did not answer, check the link' });
     return c.json({
       found: true, provider, token, supported: true, live: true, via: det.via, domain: det.domain,
-      company: preview.company, openRoles: preview.openRoles, truncated: preview.truncated, titles: preview.titles,
+      company: preview.company, openRoles: preview.openRoles, truncated: preview.truncated, titles: preview.titles, roles: preview.roles,
       message: `We found ${preview.truncated ? 'at least ' : ''}${preview.openRoles} open role${preview.openRoles === 1 ? '' : 's'}`,
     });
   });
@@ -76,6 +79,7 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
     if (!preview) throw new HttpError(400, 'that board did not answer, so it was not added');
     const company = await claimGuard(() => ensureCompany(db, { domain: b.domain, name: preview.company, boardId: `${b.provider}:${b.token}` }));
     registerBoard(db, { provider: b.provider, token: b.token, company: preview.company, domain: company.domain }, 'owner');
+    rememberAdoption(db, user.id, `${b.provider}:${b.token}`);
     const row = db.get<BoardRow>('SELECT * FROM boards WHERE id = ?', `${b.provider}:${b.token}`)!;
     const scan = await scanBoard(db, row, supplyDeps.polite);
     return c.json({ company, board: { id: row.id, provider: b.provider, token: b.token }, scan });
@@ -92,7 +96,7 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
   r.post('/companies/:id/claim/verify', requireUser(db, 'company'), async (c) => {
     const user = c.get('user');
     if (!rateLimit(`verify:${user.id}`, 30, 3600_000)) throw new HttpError(429, 'too many verification attempts, try later');
-    const res = await claimGuard(() => verifyClaim(db, user.id, c.req.param('id'), { http: supplyDeps.http, guard: supplyDeps.guard, resolveTxt: supplyDeps.resolveTxt }));
+    const res = await claimGuard(() => verifyClaim(db, user.id, c.req.param('id'), { http: supplyDeps.http, guard: supplyDeps.guard, resolveTxt: supplyDeps.resolveTxt, dnsTimeoutMs: supplyDeps.dnsTimeoutMs, totalTimeoutMs: supplyDeps.totalTimeoutMs }));
     return c.json(res);
   });
 

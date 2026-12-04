@@ -184,12 +184,12 @@ const toRole = (r: RoleRow): Role_ & { blind: boolean; ownerId: string } => ({
   blind: !!r.blind, listed: !!r.listed, schedulingUrl: r.scheduling_url ?? '', ownerId: r.owner_id,
 });
 
-export function createRole(db: Db, owner: User, title: string, company: string): Role_ & { blind: boolean; ownerId: string } {
+export function createRole(db: Db, owner: User, title: string, company: string, blind = true): Role_ & { blind: boolean; ownerId: string } {
   const id = uid('role_');
   const brief = emptyBrief(title);
   const now = nowIso();
   db.tx(() => {
-    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?)', id, owner.id, title, company, JSON.stringify(brief), now);
+    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)', id, owner.id, title, company, JSON.stringify(brief), blind ? 1 : 0, now);
     db.run('INSERT INTO brief_versions (role_id, version, brief, created_at) VALUES (?, 1, ?, ?)', id, JSON.stringify(brief), now);
   });
   return toRole(db.get<RoleRow>('SELECT * FROM roles WHERE id = ?', id) as RoleRow);

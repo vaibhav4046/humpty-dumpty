@@ -1,0 +1,119 @@
+# API route index
+
+All routes are under `/api`. JSON in, JSON out. The session is the `hd_session` cookie. A `POST`, `PUT`, `PATCH` or `DELETE` that sends a body must use `content-type: application/json` (otherwise `415`). Errors look like `{ "error": "<sentence>" }`.
+
+Route lists were read from `server/src/app.ts` and `server/src/routes/*.ts`. Field shapes for the busy areas are in:
+
+- [API-MATCHING.md](API-MATCHING.md): fit rules, job search, consent card, shortlist, pipeline.
+- [API-PROFILE-EDIT.md](API-PROFILE-EDIT.md): profile edit, "heard" changes, CV preview, mock feedback.
+- [API-SETTINGS.md](API-SETTINGS.md): user settings, learning, operator settings, autopilot.
+
+Access column: **public** = no sign-in, **user** = any signed-in account, **candidate** and **company** = that account type, **admin** = the operator account.
+
+## Health and session
+
+| Method and path | Access | What it does |
+|---|---|---|
+| `GET /health` | public | `ok`, `llm` status (mode, provider, model, `available`, `hosted`, `warning`), `embeddings`, `mail` and `emailConfigured`, `demoMode`, counts of jobs and candidates |
+| `POST /auth/signup` | public | `{ email, name, password (8+), role: "candidate" \| "company" }`. Rate limited (20 an hour per IP). `403` when the admin closed sign-ups (the first account is always allowed) |
+| `POST /auth/login` | public | `{ email, password }`. 10 tries per 15 minutes per email |
+| `POST /auth/logout` | public | ends the session |
+| `GET /me` | public | `{ user }`, `null` when signed out |
+
+## Account
+
+| Method and path | Access | What it does |
+|---|---|---|
+| `POST /auth/forgot`, `POST /auth/reset` | public | emailed one-time link (valid 1 hour); without mail the link is in the server log |
+| `POST /auth/verify` | public | confirm email with the token (valid 24 hours) |
+| `POST /auth/resend-verification` | user | send a new confirmation link |
+| `POST /me/password` | user | change password; other devices are signed out |
+| `GET /me/export` | user | everything held about the account as one JSON file |
+| `DELETE /me` | user | hard delete; body `{ password }` |
+
+## Candidate: Humpty (`/humpty/*`, candidate)
+
+| Method and path | What it does |
+|---|---|
+| `GET /humpty/history` | chat history, profile, discoverability |
+| `POST /humpty/chat` | `{ text }`; streams the reply as SSE and ends with a `heard` event |
+| `GET /humpty/profile` | profile and discoverability |
+| `PUT /humpty/profile` | older whole-field edit |
+| `PATCH /humpty/profile` | set or clear any field, add or remove list items (see API-PROFILE-EDIT) |
+| `POST /humpty/cv` | `{ text, apply }`; preview or apply a pasted CV; the text is never stored |
+| `POST /humpty/network` | `{ optIn }`; switch discoverability by employers on or off (off for new accounts) |
+| `GET /humpty/feed` | top matches and most recent, with unseen counts and the visa-hidden count |
+| `GET /humpty/jobs` | search and filters: `q`, `location`, `remote`, `minSalary`, `currency`, `seniority`, `source`, `sort`, `limit`, `offset`, `includeHidden`; reports why roles were hidden |
+| `GET /humpty/jobs/:id` | one role with its match and similar roles |
+| `POST /humpty/jobs/:id/interest` | apply to a directly listed role; applying is the consent. Needs a confirmed email (when mail is on) and a profile at least 40% complete |
+| `POST /humpty/jobs/:id/seen` | mark a role seen |
+| `POST /humpty/jobs/:id/vote` | `{ vote: 1 \| -1 \| 0 }` |
+| `GET /humpty/companies` | company cards with your best score per company |
+| `GET /humpty/home` | digest: new for you, top picks, recently tracked, top companies, pending intros |
+| `GET /humpty/matches` | ranked matches (older list) |
+| `GET /humpty/summary` | pending intro count and the latest one |
+| `GET /humpty/tracker`, `PUT /humpty/tracker/:jobId`, `DELETE /humpty/tracker/:jobId` | tracker (saved, applied, interviewing, offer, rejected) |
+| `GET /humpty/intros` | intros with the consent card |
+| `POST /humpty/intros/:id/decide` | `{ accept }` |
+| `POST /humpty/intros/:id/revoke` | withdraw after accepting; already-shared details cannot be recalled |
+| `POST /humpty/mock/question`, `POST /humpty/mock/feedback` | mock interview |
+| `GET /humpty/salary` | pay benchmark from this server's own jobs |
+| `POST /humpty/digest` | send yourself a digest now |
+
+## Employer: Dumpty (`/dumpty/*`, company)
+
+| Method and path | What it does |
+|---|---|
+| `GET /dumpty/home` | summary per role: new candidates, intros waiting, open questions |
+| `GET /dumpty/roles`, `POST /dumpty/roles` | list roles; create one `{ title, company }` (new roles are blind) |
+| `GET /dumpty/roles/:id`, `PATCH /dumpty/roles/:id` | read; set `blind`, `listed`, `schedulingUrl`. Listing needs a confirmed email (when mail is on), a skill and 50% brief completeness |
+| `POST /dumpty/chat` | `{ roleId, text }`; brief by conversation (SSE) |
+| `GET /dumpty/roles/:id/history` | chat history |
+| `PUT /dumpty/roles/:id/brief`, `GET /dumpty/roles/:id/brief/versions`, `POST /dumpty/roles/:id/brief/restore` | edit the brief; version list; restore `{ version }` |
+| `GET /dumpty/roles/:id/questions`, `POST .../questions/:key/answer`, `POST .../questions/:key/skip` | open brief questions |
+| `GET /dumpty/roles/:id/shortlist` | shortlist with a one-line take, unseen flags and a pay check |
+| `GET /dumpty/roles/:id/candidates` | candidates best-first (API-MATCHING section 4) |
+| `POST /dumpty/roles/:id/candidates/:cid/seen` | mark seen |
+| `POST /dumpty/roles/:id/candidates/:cid/save`, `.../pass` | `{ note? }`; teaches the ranking |
+| `POST /dumpty/roles/:id/candidates/:cid/intro` | request an intro (needs a confirmed email when mail is on) |
+| `GET /dumpty/roles/:id/pipeline`, `GET .../pipeline/board`, `PUT` or `POST .../pipeline/:cid` | pipeline; move a candidate `{ stage, note? }` |
+| `POST /dumpty/roles/:id/exclude` | `{ names }` exclusion list |
+| `POST /dumpty/roles/:id/digest` | send yourself a digest for this role |
+| `GET /dumpty/roles/:id/fairness` | name-shuffle check and the fields used and never used |
+| `GET /dumpty/webhooks`, `POST /dumpty/webhooks`, `DELETE /dumpty/webhooks/:id` | HMAC-signed outbound webhooks |
+
+## Jobs supply and company claims (`/api`)
+
+| Method and path | Access | What it does |
+|---|---|---|
+| `GET /public/jobs` | public | employer-sourced open roles only (ATS boards and direct listings), 20 a page, `?page=` and `?q=`; no personal data. 120 requests a minute per IP |
+| `GET /jobs/:id/liveness` | user | is the posting still up (`open`, `closed`, `unknown`); cached for hours |
+| `POST /boards/detect` | user | `{ url }` careers page or domain; finds the ATS board and previews its open roles. 20 an hour |
+| `POST /boards/adopt` | company | `{ provider, token, domain }`; registers and scans the board, creates the company row. 10 an hour |
+| `POST /companies/:id/claim` | company | returns the proof line `humpty-verify=<secret>`, the DNS host, and the `/.well-known/humpty-verify.txt` URL |
+| `POST /companies/:id/claim/verify` | company | checks DNS TXT first, then the file. 30 an hour |
+| `GET /jobs` | user | plain keyword list of all stored jobs (first 100) |
+| `POST /jobs/scan` | user | run a live scan now; 4 per 6 hours for the whole server; `400` when `HD_LIVE_JOBS` is not `on` |
+
+## Settings and operator
+
+| Method and path | Access | What it does |
+|---|---|---|
+| `GET /settings`, `PATCH /settings` | user | per-user settings |
+| `GET /settings/learning`, `DELETE /settings/learning` | user | what the ranking learned about you; delete the signals |
+| `GET /admin/settings`, `PATCH /admin/settings` | admin | operator settings and read-only status (LLM, mail, boards) |
+| `GET /outbox` | user | the emails and notifications written for you |
+| `POST /admin/reprobe` | admin | re-check the model server and return its status. 403 for non-admins |
+| `POST /digest/run` | admin | run all digests for everyone now. 403 for non-admins |
+
+The last two are checked only for sign-in in `server/src/app.ts`. On a public server, treat that as a known gap until they are admin-gated.
+
+## Added in the latest pass
+
+- `GET /dumpty/companies` (company user): the companies you claimed, started a claim on, or adopted a board for, plus a group for each company name on your roles. Each has `name`, `domain`, `claimed`, `boards[]`, `roleCount`, `roles[]`, `jobCount`.
+- `PUT /dumpty/roles/:id/brief` accepts `locations: string[]` (up to 10, 1 to 80 characters each).
+- Pipeline items from `/dumpty/roles/:id/pipeline` and `/pipeline/board` carry `contact`: `{name, email, simulated, schedulingUrl}` once the intro is accepted, otherwise `null`.
+- Board detect returns `roles: [{title, location}]` next to the older `titles`.
+- Claim verify returns `reason` and `note` on failure; DNS lookups time out at 5 s each and the whole check at 10 s (`dns_timeout`, `timeout`).
+- `/feed` items can carry `exploration: true`.
+- `HiringBrief.remoteOk`: "Leeds or remote" is stored as hybrid with `remoteOk`.

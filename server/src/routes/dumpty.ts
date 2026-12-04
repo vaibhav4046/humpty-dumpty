@@ -6,12 +6,14 @@ import type { AuthEnv } from '../auth.ts';
 import { dumptyTurn, ensureGreeting } from '../brain/agents.ts';
 import { briefCompleteness } from '../brain/brief.ts';
 import type { Db } from '../db.ts';
+import { companiesFor } from '../claims.ts';
 import { groupBoard, pipelineItems, relevantNote, seenCandidate } from '../consent.ts';
 import { checkSchedulingUrl } from '../hiring.ts';
 import { logSignal } from '../learn.ts';
 import { matchCandidates } from '../matching.ts';
 import * as repo from '../repo.ts';
 import { fireWebhooks, isPublicHttpUrl, requestIntro, runRoleDigest, searchForRole } from '../services.ts';
+import { getUserSettings } from '../settings.ts';
 import { uid } from '../text.ts';
 import { HttpError, body, sse } from './util.ts';
 import { randomBytes } from 'node:crypto';
@@ -26,6 +28,7 @@ const briefEdit = z.object({
   salaryMin: z.number().min(0).nullable().optional(), salaryMax: z.number().min(0).nullable().optional(),
   currency: z.string().length(3).optional(), equity: z.string().max(40).optional(), pitch: z.string().max(800).optional(),
   visa: z.boolean().optional(),
+  locations: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
 });
 
 export function dumptyRoutes(db: Db): Hono<AuthEnv> {
@@ -38,11 +41,14 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     return role;
   };
 
+  /** The employer's companies: adopted/claimed boards and their own roles, grouped by company. */
+  r.get('/companies', (c) => c.json({ companies: companiesFor(db, c.get('user').id) }));
+
   r.get('/roles', (c) => c.json({ roles: repo.listRoles(db, c.get('user').id).map((x) => ({ ...x, pipelineCount: repo.pipelineFor(db, x.id).length })) }));
 
   r.post('/roles', async (c) => {
     const b = await body(c, z.object({ title: z.string().min(2).max(120), company: z.string().min(1).max(120) }));
-    return c.json({ role: repo.createRole(db, c.get('user'), b.title, b.company) });
+    return c.json({ role: repo.createRole(db, c.get('user'), b.title, b.company, getUserSettings(db, c.get('user').id).hiring.blindFirst) });
   });
 
   r.get('/roles/:id', (c) => c.json({ role: own(c.get('user').id, c.req.param('id')) }));
@@ -80,7 +86,7 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
   r.put('/roles/:id/brief', async (c) => {
     const edit = await body(c, briefEdit);
     const role = own(c.get('user').id, c.req.param('id'));
-    const brief: HiringBrief = { ...role.brief, ...edit, levelKnown: edit.seniority ? true : role.brief.levelKnown, salaryMin: edit.salaryMin === undefined ? role.brief.salaryMin : edit.salaryMin, salaryMax: edit.salaryMax === undefined ? role.brief.salaryMax : edit.salaryMax };
+    const brief: HiringBrief = { ...role.brief, ...edit, ...(edit.locations && !edit.location ? { location: edit.locations.join(' or ') } : {}), levelKnown: edit.seniority ? true : role.brief.levelKnown, salaryMin: edit.salaryMin === undefined ? role.brief.salaryMin : edit.salaryMin, salaryMax: edit.salaryMax === undefined ? role.brief.salaryMax : edit.salaryMax };
     brief.completeness = briefCompleteness(brief);
     const version = repo.saveBrief(db, role.id, brief);
     return c.json({ brief, version });

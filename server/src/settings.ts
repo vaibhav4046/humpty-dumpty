@@ -56,7 +56,7 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   autopilot: { enabled: false },
   notifications: { digest: 'daily', minFit: 'Strong', channel: 'in-app', quietHours: { enabled: false, start: '22:00', end: '08:00', timezone: 'UTC' } },
   feed: { hideOlderThanDays: null, exploration: true, learnedRanking: true },
-  hiring: { blindFirst: false },
+  hiring: { blindFirst: true },
 };
 
 type Plain = Record<string, unknown>;

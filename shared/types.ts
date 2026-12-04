@@ -156,6 +156,8 @@ export interface HiringBrief {
   /** every city named when the manager listed several ("Leeds or Manchester"); location holds them joined with " or " */
   locations?: string[];
   remote: RemotePref;
+  /** the manager said "<place> or remote": remote is 'hybrid' (either works) and the pitch says so */
+  remoteOk?: boolean;
   salaryMin: number | null;
   salaryMax: number | null;
   currency: string;
@@ -226,6 +228,9 @@ export interface Role_ {
   schedulingUrl?: string;
   createdAt: string;
 }
+
+/** What a candidate agreed to share, on a pipeline board item once the intro is accepted. email is null only if none is on file. */
+export interface PipelineContact { name: string; email: string | null; simulated: boolean; schedulingUrl: string | null }
 
 export interface PipelineEntry {
   id: string;

@@ -1,5 +1,5 @@
 // Consent card data, revoke-after-yes, the pipeline board and learning-signal helpers for the hiring side.
-import type { CandidateMatch, Criterion, FitLabel, HiringBrief, Job, PipelineEntry, PipelineStage, User } from '../../shared/types.ts';
+import type { CandidateMatch, Criterion, FitLabel, HiringBrief, Job, PipelineContact, PipelineEntry, PipelineStage, User } from '../../shared/types.ts';
 import type { Db } from './db.ts';
 import { embed } from './embed.ts';
 import { salaryView } from './feed.ts';
@@ -89,7 +89,15 @@ export const pendingIntros = (db: Db, userId: string): repo.IntroRow[] => repo.i
 
 export const BOARD_STAGES: PipelineStage[] = ['saved', 'intro_requested', 'intro_made', 'hired', 'archived', 'withdrawn'];
 
-export type PipelineItem = PipelineEntry & { candidate: CandidateMatch };
+export type PipelineItem = PipelineEntry & { candidate: CandidateMatch; contact: PipelineContact | null };
+
+function contactFor(db: Db, role: RoleRecord, candidateId: string): PipelineContact | null {
+  if (repo.getIntro(db, role.id, candidateId)?.status !== 'accepted') return null;
+  const cand = repo.getCandidateRecord(db, candidateId);
+  if (!cand) return null;
+  const simulated = !cand.email;
+  return { name: cand.name, email: cand.email ?? `${cand.name.toLowerCase().replace(/s+/g, '.')}@demo.invalid`, simulated, schedulingUrl: role.schedulingUrl || null };
+}
 
 /** Pipeline entries with their candidate cards. Names stay hidden in blind mode until the candidate said yes. */
 export async function pipelineItems(db: Db, role: RoleRecord): Promise<PipelineItem[]> {
@@ -98,7 +106,7 @@ export async function pipelineItems(db: Db, role: RoleRecord): Promise<PipelineI
   const recs = repo.candidatesByIds(db, entries.map((e) => e.candidateId));
   const cards = await matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), blind: role.blind, reveal: consentedIds(db, role.id), min: 0, limit: 200 });
   const byId = new Map(cards.map((x) => [x.candidateId, x]));
-  return entries.flatMap((e) => { const card = byId.get(e.candidateId); return card ? [{ ...e, candidate: { ...card, stage: e.stage } }] : []; });
+  return entries.flatMap((e) => { const card = byId.get(e.candidateId); return card ? [{ ...e, candidate: { ...card, stage: e.stage }, contact: contactFor(db, role, e.candidateId) }] : []; });
 }
 
 export function groupBoard(items: PipelineItem[]): { stages: Record<PipelineStage, PipelineItem[]>; counts: Record<PipelineStage, number>; total: number } {

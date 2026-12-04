@@ -56,7 +56,7 @@ test('defaults: autopilot is opt-in and every group is present', () => {
   assert.equal(s.feed.exploration, true);
   assert.equal(s.feed.learnedRanking, true);
   assert.equal(s.feed.hideOlderThanDays, null);
-  assert.equal(s.hiring.blindFirst, false);
+  assert.equal(s.hiring.blindFirst, true);
 });
 
 test('a patch changes only what it names, validates, and does not mutate the defaults', () => {

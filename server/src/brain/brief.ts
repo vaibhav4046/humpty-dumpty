@@ -39,6 +39,8 @@ export function nextBriefField(b: HiringBrief, skipped: BriefField[] = []): Brie
 const SIGNAL_RE = /\b(?:signals? (?:is|are|would be)|great sign|bonus if|ideally|love (?:someone|to see|it if)|would be great if|plus if)\b([^.!?\n]{6,140})/gi;
 const ANTI_RE = /\b(?:red flags?|anti-?signals?|not (?:a )?fit if|avoid|don'?t want|no one who|not looking for|deal-?breakers?)\b[: ]*([^.!?\n]{6,140})/gi;
 
+const OR_REMOTE_RE = /\b(?:or|\/)\s+(?:fully\s+|100%\s+)?remote(?:ly)?\b|\bremote(?:\s+(?:uk|eu|europe))?\s+(?:or|\/)\s+(?:in\s+|based in\s+)?[A-Z]/;
+
 export type BriefPatch = Partial<HiringBrief>;
 
 export function extractBriefPatch(text: string, focus: BriefField | null, current: HiringBrief): BriefPatch {
@@ -83,6 +85,8 @@ export function extractBriefPatch(text: string, focus: BriefField | null, curren
   if (locs.length) { patch.locations = locs; patch.location = locs.join(' or '); }
   const remote = extractRemotePref(text);
   if (remote) patch.remote = remote;
+  // "Leeds or remote UK" is either, not fully remote
+  if (remote === 'remote' && locs.length && OR_REMOTE_RE.test(text)) { patch.remote = 'hybrid'; patch.remoteOk = true; }
   if (/\bvisa sponsorship|sponsor(?:ing)? visas?\b/i.test(text)) patch.visa = !/\b(no|can'?t|cannot|don'?t|not)\b[^.]{0,20}sponsor/i.test(text);
 
   const sal = extractSalary(text);
@@ -137,11 +141,12 @@ export function mergeBrief(cur: HiringBrief, patch: BriefPatch, skipped: BriefFi
     .filter((s) => s !== 'no extra signals' && !anti.includes(s.toLowerCase()) && !anti.some((a) => sameCriterion(a, s)))
     .slice(0, 6);
   if (patch.signals?.includes('no extra signals')) next.signals = cur.signals.length ? cur.signals : ['no extra signals'];
-  for (const k of ['roleTitle', 'roleSummary', 'seniority', 'location', 'remote', 'salaryMin', 'salaryMax', 'currency', 'equity', 'visa', 'startDate', 'pitch'] as const) {
+  for (const k of ['roleTitle', 'roleSummary', 'seniority', 'location', 'remote', 'remoteOk', 'salaryMin', 'salaryMax', 'currency', 'equity', 'visa', 'startDate', 'pitch'] as const) {
     const v = patch[k];
     if (v !== undefined && v !== null && v !== '') (next as unknown as Record<string, unknown>)[k] = v;
   }
   if (patch.locations?.length) next.locations = patch.locations;
+  if (patch.remote && patch.remoteOk === undefined) next.remoteOk = false;
   if (!patch.seniority && !cur.levelKnown && TITLE_LEVEL_RE.test(next.roleTitle)) next.seniority = inferSeniority(next.roleTitle);
   next.levelKnown = patch.levelKnown === true || cur.levelKnown === true || TITLE_LEVEL_RE.test(next.roleTitle);
   if (!next.pitch && next.roleTitle && next.criteria.length >= 2) next.pitch = draftPitch(next);
@@ -153,7 +158,7 @@ export function draftPitch(b: HiringBrief, company = ''): string {
   const first = b.roleSummary.split(/[.!?\n]/)[0].trim().slice(0, 140);
   const skillBit = b.skills.length ? ` You would work with ${joinList(b.skills, 3)}.` : '';
   const pay = b.salaryMin ? ` ${b.currency} ${Math.round(b.salaryMin / 1000)}${b.salaryMax && b.salaryMax !== b.salaryMin ? `–${Math.round(b.salaryMax / 1000)}` : ''}k${b.equity ? ` plus ${b.equity} equity` : ''}.` : '';
-  const where = b.remote === 'remote' ? ' Fully remote.' : b.location ? ` Based in ${b.location}${b.remote === 'hybrid' ? ' (hybrid)' : ''}.` : '';
+  const where = b.remote === 'remote' ? ' Fully remote.' : b.location ? (b.remote === 'hybrid' && b.remoteOk ? ` ${b.location} or remote.` : ` Based in ${b.location}${b.remote === 'hybrid' ? ' (hybrid)' : ''}.`) : '';
   return `${company ? `${company} is hiring a ` : 'A '}${b.roleTitle.toLowerCase()}${first ? `: ${first.charAt(0).toLowerCase()}${first.slice(1)}` : ''}.${skillBit}${pay}${where}`.replace(/\s+/g, ' ').trim();
 }
 

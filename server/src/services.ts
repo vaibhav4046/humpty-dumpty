@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import type { CandidateProfile, Job, PipelineStage, User } from '../../shared/types.ts';
+import type { CandidateProfile, FitLabel, Job, PipelineStage, User } from '../../shared/types.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { draftPitch } from './brain/brief.ts';
@@ -162,13 +162,17 @@ export async function runCandidateDigest(db: Db, user: User, force = false): Pro
   return fresh.length;
 }
 
+const FIT_RANK: Record<FitLabel, number> = { Partial: 0, Good: 1, Strong: 2, Excellent: 3 };
+
 export async function runRoleDigest(db: Db, owner: User, roleId: string, force = false): Promise<number> {
   const role = repo.getRole(db, roleId);
   if (!role || role.brief.completeness < 0.5) return 0;
+  const { digest, minFit } = getUserSettings(db, owner.id).notifications;
+  if (!force && digest === 'off') return 0;
   const key = `digest_cands:${roleId}`;
   const sent = sentSet(db, key);
   const res = await searchForRole(db, roleId);
-  const fresh = res.filter((c) => (force || !sent.has(c.candidateId)) && (c.fit === 'Excellent' || c.fit === 'Strong')).slice(0, 3);
+  const fresh = res.filter((c) => (force || !sent.has(c.candidateId)) && FIT_RANK[c.fit] >= FIT_RANK[minFit]).slice(0, 3);
   if (!fresh.length) return 0;
   const lines = fresh.map((c) => `- ${c.name}: ${c.fit} fit. ${c.summary}`).join('\n');
   repo.sendMail(db, owner.id, owner.email, `Dumpty found ${fresh.length} candidate${fresh.length > 1 ? 's' : ''} for ${role.title}`, `Hello ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen the role to save, pass or request an introduction.`, 'digest');
