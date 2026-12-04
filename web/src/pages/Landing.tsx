@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Sprite } from '../pixel';
+import { NightOfficeScene } from './landing/NightOfficeScene';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { PixelButton } from '../pixel/ui/PixelButton';
@@ -7,27 +7,28 @@ import { PixelButton } from '../pixel/ui/PixelButton';
 export function Landing() {
   return (
     <>
-      <section className="hero">
-        <div className="stack">
-          <h1>Put your career back together again.</h1>
-          <p className="hero__lead">
-            <strong>Humpty</strong> talks to candidates and finds jobs worth leaving the wall for. <strong>Dumpty</strong> talks to hiring managers and finds people who fit the brief.
-            They meet in the middle. Nobody gets contacted until the candidate says yes.
+      <section className="night" aria-labelledby="hero-title">
+        <NightOfficeScene label="Pixel scene: a night office with a moon window. Humpty and Dumpty stand at a desk with a lamp and a floating envelope between them." />
+        <div className="night__copy">
+          <h1 id="hero-title">Put your career back together again.</h1>
+          <p className="night__lead">
+            <strong>Humpty</strong> works your side of the table. <strong>Dumpty</strong> works the employer&apos;s. They meet in the middle, and nobody gets contacted until you say yes.
           </p>
           <div className="row">
             <Link to="/signup?role=candidate"><PixelButton>I&apos;m looking for a job</PixelButton></Link>
             <Link to="/signup?role=company"><PixelButton variant="secondary">I&apos;m hiring</PixelButton></Link>
           </div>
           <div className="chips">
-            <PixelTag tone="good">Voice: VAD + turn detection + barge-in</PixelTag>
-            <PixelTag tone="info">Runs offline, optional local LLM</PixelTag>
             <PixelTag tone="warn">Open source · MIT</PixelTag>
+            <PixelTag tone="info">Pay as stated or labelled estimate</PixelTag>
           </div>
         </div>
-        <div className="hero__actors" aria-hidden="false">
-          <figure><Sprite who="humpty" scale={8} state="talking" label="Humpty" /><figcaption>HUMPTY · candidates</figcaption></figure>
-          <figure><Sprite who="dumpty" scale={8} state="happy" label="Dumpty" /><figcaption>DUMPTY · hiring</figcaption></figure>
-        </div>
+        <aside className="night__ask" aria-labelledby="ask-title">
+          <h2 id="ask-title">Dumpty asks to meet you</h2>
+          <p className="night__demo">EXAMPLE, FICTIONAL DATA</p>
+          <p>Frontend Engineer, Larkspur Labs. Fit: Strong. Pay £58k to £66k, as stated by the employer. Your contact details stay hidden until you say yes.</p>
+          <div className="chips"><PixelTag tone="good">Say yes</PixelTag><PixelTag>Not now</PixelTag></div>
+        </aside>
       </section>
 
       <PixelPanel titleAs="h2" title="How it works" tone="glass" className="section-gap">

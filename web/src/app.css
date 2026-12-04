@@ -83,6 +83,24 @@
 .hero__actors canvas { max-width: 100%; height: auto !important; }
 .hero > * { min-width: 0; }
 .hero__actors figcaption { font: 12px var(--font-pixel); color: var(--px-ink); background: var(--px-ivory); padding: 4px 8px; display: inline-block; margin-top: 8px; border: 2px solid var(--px-ink); }
+/* Landing: night office hero. The scene is 250x155 logical px, shown at 4x on a 1000px column. */
+.night { position: relative; max-width: 1000px; margin: 0 auto; background: var(--px-night); border: 4px solid var(--px-void); box-shadow: 8px 8px 0 var(--px-void); color: var(--px-ivory); }
+.night__scene { display: block; width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; }
+.night__copy { padding: 18px 18px 8px; }
+.night__copy h1 { color: var(--px-ivory); text-shadow: 4px 4px 0 var(--px-void); margin: 0 0 14px; }
+.night__lead { font-size: var(--text-lg); color: var(--px-mist); margin: 0 0 14px; max-width: 34em; }
+.night__lead strong { color: var(--px-gold); font-weight: 400; }
+.night__copy .chips { margin-top: 14px; }
+.night__ask { margin: 8px 18px 18px; background: var(--px-ivory); color: var(--px-ink); border: 4px solid var(--px-ink); box-shadow: 6px 6px 0 var(--px-void); padding: 12px 14px; }
+.night__ask h2 { font: 12px/1.6 var(--font-pixel); margin: 0 0 6px; color: var(--px-ink); }
+.night__ask p { margin: 0 0 6px; font-size: var(--text-sm); line-height: 1.15; }
+.night__ask .night__demo { font: 9px var(--font-pixel); color: var(--px-slate); }
+@media (min-width: 900px) {
+  .night__copy { position: absolute; left: 4%; top: 13%; width: 52%; padding: 0; }
+  .night__copy h1 { font-size: clamp(22px, 3vw, 30px); line-height: 1.45; }
+  .night__ask { position: absolute; right: 2.8%; bottom: 1.4%; width: 41%; margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .night__scene { transition: none; } }
 .steps { counter-reset: s; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .steps li { counter-increment: s; list-style: none; }
 .steps li::before { content: counter(s); display: inline-block; font: 14px var(--font-pixel); background: var(--px-gold); border: 3px solid var(--px-ink); padding: 6px 9px; margin-bottom: 8px; }
