@@ -1,14 +1,40 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { NightOfficeScene } from './landing/NightOfficeScene';
+import { HeroScene } from './landing/HeroScene';
+import type { HeroVariant } from './landing/HeroScene';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { PixelButton } from '../pixel/ui/PixelButton';
 
+const VARIANT_KEY = 'hd.hero';
+const LABEL: Record<HeroVariant, string> = {
+  night: 'Pixel scene: a night office with a moon window. Humpty and Dumpty stand at a desk with a lamp and a floating envelope between them.',
+  day: 'Pixel scene: Humpty waves from a brick wall beside an apple tree. Dumpty stands on the lawn below.',
+};
+
+function storedVariant(): HeroVariant {
+  try {
+    return localStorage.getItem(VARIANT_KEY) === 'day' ? 'day' : 'night';
+  } catch {
+    return 'night';
+  }
+}
+
 export function Landing() {
+  const [variant, setVariant] = useState<HeroVariant>(storedVariant);
+  const flip = () => {
+    const next: HeroVariant = variant === 'night' ? 'day' : 'night';
+    setVariant(next);
+    try {
+      localStorage.setItem(VARIANT_KEY, next);
+    } catch {
+      /* private mode: the choice just lasts for this visit */
+    }
+  };
   return (
     <>
-      <section className="night" aria-labelledby="hero-title">
-        <NightOfficeScene label="Pixel scene: a night office with a moon window. Humpty and Dumpty stand at a desk with a lamp and a floating envelope between them." />
+      <section className={`night night--${variant}`} aria-labelledby="hero-title">
+        <HeroScene variant={variant} label={LABEL[variant]} />
         <div className="night__copy">
           <h1 id="hero-title">Put your career back together again.</h1>
           <p className="night__lead">
@@ -22,6 +48,9 @@ export function Landing() {
             <PixelTag tone="warn">Open source · MIT</PixelTag>
             <PixelTag tone="info">Pay as stated or labelled estimate</PixelTag>
           </div>
+          <PixelButton variant="ghost" size="sm" className="night__toggle" aria-pressed={variant === 'day'} onClick={flip}>
+            {variant === 'day' ? 'Switch to night' : 'Switch to daylight'}
+          </PixelButton>
         </div>
         <aside className="night__ask" aria-labelledby="ask-title">
           <h2 id="ask-title">Dumpty asks to meet you</h2>
