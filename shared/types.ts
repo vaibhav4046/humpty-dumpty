@@ -104,6 +104,14 @@ export interface PublicJob {
   source: string; sourceLabel: string; sourceUrl: string; excerpt: string; claimed: boolean;
 }
 
+/** GET /api/public/companies: an employer with open public roles. The public page for one is `/jobs?q=<name>`. */
+export interface PublicCompany { name: string; openJobs: number; claimed: boolean }
+
+/** GET /api/public/invites/:token. `boardIds` are `provider:token` ids to pre-select in the claim flow. */
+export interface InviteInfo { company: string; boardIds: string[] }
+/** POST /api/dumpty/invites. The link is returned, never emailed. */
+export interface InviteCreated extends InviteInfo { link: string; expiresAt: string }
+
 export interface MatchBreakdown {
   skills: number; // 0..1
   seniority: number;

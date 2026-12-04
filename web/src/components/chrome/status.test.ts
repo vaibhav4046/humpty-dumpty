@@ -53,6 +53,11 @@ describe('routeInfo', () => {
     expect(routeInfo('/')).toEqual({ title: null, h1: null });
     expect(routeInfo('/docs').h1).toBeNull();
   });
+  it('names the public pages, which render their own h1', () => {
+    expect(routeInfo('/jobs')).toEqual({ title: 'Open roles', h1: null });
+    expect(routeInfo('/jobs/job_1')).toEqual({ title: 'Open role', h1: null });
+    expect(routeInfo('/join', '?invite=abc')).toEqual({ title: 'Invitation', h1: null });
+  });
   it('follows the tab query on the app pages', () => {
     expect(routeInfo('/humpty', '?tab=explore').title).toBe('Explore · Humpty');
     expect(routeInfo('/humpty', '?tab=nope').title).toBe('Humpty');

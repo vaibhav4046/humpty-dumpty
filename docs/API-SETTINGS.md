@@ -31,7 +31,7 @@ Example PATCH body: `{ "autopilot": { "enabled": true }, "notifications": { "qui
 | Key | Type / allowed values | Default | Meaning |
 |---|---|---|---|
 | `autopilot.enabled` | boolean | `false` | Opt-in. Humpty re-matches in the background and notifies you about new matches. |
-| `notifications.digest` | `"off"` \| `"daily"` \| `"weekly"` | `"daily"` | Minimum gap between autopilot notifications. `off` = autopilot never notifies, and the scheduled match digest (`HD_DIGEST_HOURS`) skips this person. `daily` and `weekly` are not applied to that scheduled digest. |
+| `notifications.digest` | `"off"` | `"daily"` | `"weekly"` | `"daily"` | How often this person hears from the server: autopilot notices and the scheduled digests (`HD_DIGEST_HOURS`) both follow it. `daily` = at most one a day, `weekly` = at most one a week, `off` = none. |
 | `notifications.minFit` | `"Excellent"` \| `"Strong"` \| `"Good"` | `"Strong"` | Lowest fit label that may trigger a notification. |
 | `notifications.channel` | `"in-app"` \| `"email"` | `"in-app"` | `email` is refused with 400 unless `meta.emailAvailable` is true. |
 | `notifications.quietHours.enabled` | boolean | `false` | No notifications inside the window; held ones go out afterwards. |
@@ -42,7 +42,7 @@ Example PATCH body: `{ "autopilot": { "enabled": true }, "notifications": { "qui
 | `feed.learnedRanking` | boolean | `true` | Personal learning on/off. Off also stops recording signals. |
 | `hiring.blindFirst` | boolean | `true` | New roles start blind (names hidden) when on. The per-role `blind` flag (`PATCH /api/dumpty/roles/:id`) still overrides it. People who saved settings before this default changed keep their stored value. |
 
-Employer notification settings (`notifications.digest` and `channel` on a company account) are saved but role digests do not read them yet. An employer can send a digest for one role with `POST /api/dumpty/roles/:id/digest`.
+On a company account `notifications.digest` and `minFit` apply to the scheduled digest of each role (`channel` is not read there). An employer can send a digest for one role at any time with `POST /api/dumpty/roles/:id/digest`.
 
 `meta.emailAvailable` says whether this server can send email at all; disable the "email" option in the UI when false. `meta.isAdmin` says whether to show the operator screen. The mock-interview language setting is not part of this object and is unchanged.
 
@@ -85,7 +85,7 @@ Admin = the verified account whose email is `HD_ADMIN_EMAIL`, or, if that is uns
     "boards": { "total": 120, "byStatus": { "ok": 90, "pending": 25, "dead": 5 }, "truncated": true,
       "list": [{ "id": "greenhouse:gitlab", "provider": "greenhouse", "company": "GitLab", "status": "ok", "jobCount": 80, "origin": "seed", "lastOkAt": "2026-12-04T10:00:00.000Z" }] }
   },
-  "appliesWhen": { "demoMode": "immediately", "registrationOpen": "immediately", "scanEveryHours": "after a restart", "enabledSources": "after a restart (the scanner does not read per-source switches yet)" }
+  "appliesWhen": { "demoMode": "immediately", "registrationOpen": "immediately", "scanEveryHours": "within a minute (the scanner reads it on every tick)", "enabledSources": "on the next scan (each source is checked before it is fetched)" }
 }
 ```
 
@@ -97,8 +97,8 @@ Any subset of `settings`; returns `{ "settings": { ...full object } }`.
 
 | Key | Allowed | Default | Notes |
 |---|---|---|---|
-| `enabledSources` | array of `remotive`, `arbeitnow`, `jobicy`, `boards` | all four | `[]` disables live scanning after a restart. Per-source switching is stored but not yet read by the scanner. |
-| `scanEveryHours` | number 0..168 (0 = off) | `HD_JOBSCAN_HOURS` (24) | Applies after a restart. |
+| `enabledSources` | array of `remotive`, `arbeitnow`, `jobicy`, `boards` | all four | Read before every fetch: a source left out is not requested from the next scan on, no restart. `[]` stops scanning. Roles already stored from a switched-off source stay until they close. `HD_LIVE_JOBS=off` still disables the scanner entirely. |
+| `scanEveryHours` | number 0..168 (0 = off) | `HD_JOBSCAN_HOURS` (24) | Checked once a minute, so a change applies within a minute, no restart. |
 | `demoMode` | `"auto"` \| `"on"` \| `"off"` | `HD_DEMO_DATA` (`auto`) | Applies immediately. |
 | `registrationOpen` | boolean | `true` | When false, `POST /api/auth/signup` returns 403 `sign-ups are closed on this server`. The very first account can always be created. |
 

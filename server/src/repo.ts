@@ -1,5 +1,5 @@
 import type {
-  CandidateProfile, ChatMessage, HiringBrief, Job, OutboxEmail, PipelineEntry, PipelineStage, PublicJob, Role_, User,
+  CandidateProfile, ChatMessage, HiringBrief, Job, OutboxEmail, PipelineEntry, PipelineStage, PublicCompany, PublicJob, Role_, User,
 } from '../../shared/types.ts';
 import type { CandidateRecord } from './matching.ts';
 import { demoMode } from './config.ts';
@@ -164,15 +164,48 @@ export function toPublicJob(j: Job): PublicJob {
 export const PUBLIC_PAGE_SIZE = 20;
 
 /** Open roles from employers' own ATS boards and direct employer listings only (never aggregator rows). */
+const PUBLIC_WHERE = `status = 'open' AND dup_of IS NULL AND (${["source = 'company'", ...Object.keys(ATS_LABEL).map((p) => `source LIKE '${p}:%'`)].join(' OR ')})`;
+const likeText = (q: string): string => q.trim().slice(0, 60).replace(/[\\%_]/g, (c) => `\\${c}`);
+const COMPANY = "json_extract(data, '$.company')";
+
 export function publicJobs(db: Db, page: number, q = ''): { jobs: PublicJob[]; total: number; page: number; pageSize: number } {
-  const own = ["source = 'company'", ...Object.keys(ATS_LABEL).map((p) => `source LIKE '${p}:%'`)].join(' OR ');
-  const text = q.trim().slice(0, 60).replace(/[\\%_]/g, (c) => `\\${c}`);
-  const where = `status = 'open' AND dup_of IS NULL AND (${own})${text ? " AND data LIKE ? ESCAPE '\\'" : ''}`;
+  const text = likeText(q);
+  const where = `${PUBLIC_WHERE}${text ? " AND data LIKE ? ESCAPE '\\'" : ''}`;
   const args = text ? [`%${text}%`] : [];
   const p = Math.max(1, Math.min(10_000, Math.floor(page) || 1));
   const total = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`, ...args)?.n ?? 0;
   const rows = db.all<JobRow>(`SELECT * FROM jobs WHERE ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, ...args, PUBLIC_PAGE_SIZE, (p - 1) * PUBLIC_PAGE_SIZE);
   return { jobs: rows.map(rowToJob).map(toPublicJob), total, page: p, pageSize: PUBLIC_PAGE_SIZE };
+}
+
+/** One public role by id; undefined for anything a guest may not see (closed, duplicate, aggregator or demo rows). */
+export function publicJob(db: Db, id: string): PublicJob | undefined {
+  const r = db.get<JobRow>(`SELECT * FROM jobs WHERE id = ? AND ${PUBLIC_WHERE}`, id);
+  return r ? toPublicJob(rowToJob(r)) : undefined;
+}
+
+export const PUBLIC_COMPANIES_MAX = 500;
+
+/** Companies with public open roles, most roles first. `claimed` = the company proved its domain for at least one of them. */
+export function publicCompanies(db: Db, q = '', limit = PUBLIC_COMPANIES_MAX): { companies: PublicCompany[]; total: number } {
+  const text = likeText(q);
+  const where = `${PUBLIC_WHERE} AND ${COMPANY} <> ''${text ? ` AND ${COMPANY} LIKE ? ESCAPE '\\'` : ''}`;
+  const args = text ? [`%${text}%`] : [];
+  const total = db.get<{ n: number }>(`SELECT COUNT(DISTINCT ${COMPANY}) AS n FROM jobs WHERE ${where}`, ...args)?.n ?? 0;
+  const rows = db.all<{ name: string; n: number; claimed: number }>(
+    `SELECT ${COMPANY} AS name, COUNT(*) AS n, MAX(claimed_by IS NOT NULL) AS claimed FROM jobs WHERE ${where} GROUP BY name ORDER BY n DESC, name LIMIT ?`, ...args, limit);
+  return { companies: rows.map((r) => ({ name: r.name, openJobs: r.n, claimed: !!r.claimed })), total };
+}
+
+/** Ids of public roles, newest first (for the sitemap). */
+export const publicJobIds = (db: Db, limit: number): string[] =>
+  db.all<{ id: string }>(`SELECT id FROM jobs WHERE ${PUBLIC_WHERE} ORDER BY created_at DESC, id LIMIT ?`, limit).map((r) => r.id);
+
+/** A company as its public roles spell it, with the ATS boards those roles were read from; null when it has none here. */
+export function publicCompanyBoards(db: Db, name: string): { company: string; boardIds: string[] } | null {
+  const rows = db.all<{ name: string; source: string }>(`SELECT DISTINCT ${COMPANY} AS name, source FROM jobs WHERE ${PUBLIC_WHERE} AND ${COMPANY} = ? COLLATE NOCASE ORDER BY source`, name.trim());
+  if (!rows.length) return null;
+  return { company: rows[0].name, boardIds: rows.map((r) => r.source).filter((s) => s !== 'company') };
 }
 
 // ---------- roles / briefs ----------

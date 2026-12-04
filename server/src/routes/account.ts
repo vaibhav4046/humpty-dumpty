@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { User } from '../../../shared/types.ts';
-import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, requireUser, startSession } from '../auth.ts';
+import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, pendingKey, requireUser, startSession } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { rateLimit } from '../auth.ts';
 import { config } from '../config.ts';
@@ -29,6 +29,13 @@ function mailLink(db: Db, user: Pick<User, 'id' | 'email' | 'name'>, kind: 'rese
 
 export function sendVerification(db: Db, user: User): void {
   if (mailEnabled() && !user.verified) mailLink(db, user, 'verify');
+}
+
+/** Someone tried to sign up with an address that already has an account: tell the owner, and only the owner. */
+export function sendAlreadyRegistered(db: Db, user: Pick<User, 'id' | 'email' | 'name'>): void {
+  const first = user.name.split(/\s+/)[0] || 'there';
+  repo.sendMail(db, user.id, user.email, 'You already have an account with Humpty & Dumpty',
+    `Hi ${first},\n\nSomeone (probably you) tried to sign up with this email address, but it already has an account. Nothing was changed.\n\nLog in: ${config.publicUrl}/login\nForgot the password: ${config.publicUrl}/forgot\n\nIf it was not you, you can ignore this email.`, 'system');
 }
 
 /** Everything the service holds about one person, in one JSON file. */
@@ -93,6 +100,7 @@ export function accountRoutes(db: Db): Hono<AuthEnv> {
       // Opening the link proves control of the inbox, so the address counts as verified too.
       db.run('UPDATE users SET pw_hash = ?, salt = ?, verified_at = COALESCE(verified_at, ?) WHERE id = ?', hash, salt, nowIso(), userId);
       db.run('DELETE FROM sessions WHERE user_id = ?', userId);
+      db.run('DELETE FROM kv WHERE k = ?', pendingKey(userId));
     });
     return c.json({ ok: true });
   });
@@ -102,6 +110,7 @@ export function accountRoutes(db: Db): Hono<AuthEnv> {
     const userId = consumeToken(db, b.token, 'verify');
     if (!userId) throw new HttpError(400, 'this confirmation link is invalid or has expired');
     db.run('UPDATE users SET verified_at = ? WHERE id = ?', nowIso(), userId);
+    db.run('DELETE FROM kv WHERE k = ?', pendingKey(userId));
     return c.json({ ok: true });
   });
 

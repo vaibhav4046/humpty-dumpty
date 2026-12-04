@@ -147,10 +147,21 @@ function sentSet(db: Db, key: string): Set<string> {
   return new Set(v ? (JSON.parse(v) as string[]) : []);
 }
 
-export async function runCandidateDigest(db: Db, user: User, force = false): Promise<number> {
+const HOUR_MS = 3_600_000;
+/** Least time between two scheduled digests. A little under a day / a week, so a daily timer that fires a few minutes early still sends. */
+const DIGEST_GAP_MS = { daily: 23 * HOUR_MS, weekly: 6.9 * 24 * HOUR_MS } as const;
+
+/** May a scheduled digest go out now? `off` never; otherwise only when the gap since the last one sent (kv `lastKey`) has passed. */
+function digestDue(db: Db, digest: 'off' | 'daily' | 'weekly', lastKey: string, now: number): boolean {
+  if (digest === 'off') return false;
+  return now - Number(db.kvGet(lastKey) ?? 0) >= DIGEST_GAP_MS[digest];
+}
+
+export async function runCandidateDigest(db: Db, user: User, force = false, now = Date.now()): Promise<number> {
   const cand = repo.getOrCreateCandidate(db, user);
   if (cand.profile.completeness < 0.5) return 0;
-  if (!force && getUserSettings(db, user.id).notifications.digest === 'off') return 0;
+  const lastKey = `digest_last:${user.id}`;
+  if (!force && !digestDue(db, getUserSettings(db, user.id).notifications.digest, lastKey, now)) return 0;
   const key = `digest_jobs:${user.id}`;
   const sent = sentSet(db, key);
   const ms = await matchJobs(cand.profile, repo.allJobs(db), { embed: (t) => embed(db, t), learned: learnedAdjust(db, user.id), min: 60, limit: 20 });
@@ -159,16 +170,18 @@ export async function runCandidateDigest(db: Db, user: User, force = false): Pro
   const lines = fresh.map((m) => `- ${m.job.title} at ${m.job.company} (${m.fit}, ${m.score}%): ${m.reasons[0] ?? ''}`).join('\n');
   repo.sendMail(db, user.id, user.email, `Humpty found ${fresh.length} role${fresh.length > 1 ? 's' : ''} worth your time`, `Hi ${user.name.split(' ')[0]},\n\n${lines}\n\nOpen your matches to say yes or no. I get sharper with every answer.`, 'digest');
   db.kvSet(key, JSON.stringify([...sent, ...fresh.map((m) => m.job.id)]));
+  db.kvSet(lastKey, String(now));
   return fresh.length;
 }
 
 const FIT_RANK: Record<FitLabel, number> = { Partial: 0, Good: 1, Strong: 2, Excellent: 3 };
 
-export async function runRoleDigest(db: Db, owner: User, roleId: string, force = false): Promise<number> {
+export async function runRoleDigest(db: Db, owner: User, roleId: string, force = false, now = Date.now()): Promise<number> {
   const role = repo.getRole(db, roleId);
   if (!role || role.brief.completeness < 0.5) return 0;
   const { digest, minFit } = getUserSettings(db, owner.id).notifications;
-  if (!force && digest === 'off') return 0;
+  const lastKey = `digest_last_role:${roleId}`; // per role: two roles of one owner each keep their own rhythm
+  if (!force && !digestDue(db, digest, lastKey, now)) return 0;
   const key = `digest_cands:${roleId}`;
   const sent = sentSet(db, key);
   const res = await searchForRole(db, roleId);
@@ -177,6 +190,7 @@ export async function runRoleDigest(db: Db, owner: User, roleId: string, force =
   const lines = fresh.map((c) => `- ${c.name}: ${c.fit} fit. ${c.summary}`).join('\n');
   repo.sendMail(db, owner.id, owner.email, `Dumpty found ${fresh.length} candidate${fresh.length > 1 ? 's' : ''} for ${role.title}`, `Hello ${owner.name.split(' ')[0]},\n\n${lines}\n\nOpen the role to save, pass or request an introduction.`, 'digest');
   db.kvSet(key, JSON.stringify([...sent, ...fresh.map((c) => c.candidateId)]));
+  db.kvSet(lastKey, String(now));
   return fresh.length;
 }
 

@@ -9,7 +9,7 @@ import { startJobScanner } from './ingest.ts';
 import { REPROBE_MS, probeLlm, startupWarnings, warmUp } from './llm.ts';
 import { deliverPending, mailMode } from './mailer.ts';
 import { seedDatabase } from './seed.ts';
-import { applyInstanceSettings } from './settings.ts';
+import { applyInstanceSettings, liveJobsEnv } from './settings.ts';
 import { processDueIntros, runAllDigests } from './services.ts';
 
 if (config.backupUrl) {
@@ -37,7 +37,8 @@ timers.push(setInterval(() => void processDueIntros(db).catch((e) => log(`intro 
 timers.push(setInterval(() => void probeLlm(REPROBE_MS).then((st) => (st.available ? warmUp() : undefined)), 60_000));
 if (config.digestEveryHours > 0) timers.push(setInterval(() => void runAllDigests(db).catch((e) => log(`digest failed: ${String(e)}`)), config.digestEveryHours * 3600_000));
 // First batch of boards + feeds starts now in the background (startup is not blocked); the rest of the registry follows each cycle.
-if (config.liveJobSources) timers.push(...startJobScanner(db, log));
+// Started whenever HD_LIVE_JOBS is on: the operator's source switches and cadence are read live on each tick.
+if (liveJobsEnv()) timers.push(...startJobScanner(db, log));
 
 if (mailMode() !== 'none') {
   log(`mail: delivering through ${mailMode() === 'http' ? `HTTP (${config.mailProvider})` : 'SMTP'} as ${config.mailFrom}`);

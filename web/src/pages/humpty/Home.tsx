@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
-import type { HomeData } from '../../api';
+import type { FeedItem, HomeData } from '../../api';
 import type { IntroSummary } from '../../api.candidate';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelPanel } from '../../pixel/ui/PixelPanel';
@@ -16,9 +16,13 @@ const greeting = (h: number): string => (h < 5 ? 'Still up' : h < 12 ? 'Good mor
 export function Home({ pending, network, onNetwork }: { pending: IntroSummary | null; network: boolean; onNetwork(v: boolean): void }) {
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState('');
+  /** the few roles the feed mixes in from outside the usual picks; the home digest itself never contains them */
+  const [outside, setOutside] = useState<FeedItem[]>([]);
   const [, setSp] = useSearchParams();
   const load = () => api.humpty.home().then(setData).catch((e: Error) => setError(e.message));
   useEffect(() => { void load(); }, []);
+  // optional extra: when it fails the home page is simply shown without the exploration rows
+  useEffect(() => { api.humpty.feed().then((f) => setOutside(f.top.filter((i) => i.exploration))).catch(() => undefined); }, []);
 
   const answerVisa = async (needs: boolean) => { await api.humpty.saveProfile({ needsSponsorship: needs }); await load(); };
 
@@ -77,6 +81,15 @@ export function Home({ pending, network, onNetwork }: { pending: IntroSummary | 
                     <b>{i.job.title}</b>
                     <small>{i.job.company} · {i.job.location} · {i.fit} {Math.round(i.score)}%{i.salary ? ` · ${formatRange(i.salary.min, i.salary.max, i.salary.currency)}${i.salary.estimated ? ' (est.)' : ''}` : ''}</small>
                   </button>
+                </li>
+              ))}
+              {outside.map((i) => (
+                <li key={i.job.id} className="hc-explore">
+                  <button type="button" className="xp__row" onClick={() => setSp({ review: i.job.id })}>
+                    <b>{i.job.title}</b>
+                    <small>{i.job.company} · {i.job.location} · {i.fit} {Math.round(i.score)}%</small>
+                  </button>
+                  <p className="hc-explore__why small"><PixelTag tone="info">Outside your usual</PixelTag> <span>shown because Exploration is on.</span> <Link to="/humpty?tab=settings">Change it in Settings</Link></p>
                 </li>
               ))}
             </ul>

@@ -96,7 +96,9 @@ Body `{ "text": "<CV text, 80..30000 chars>", "apply": false }`. The text is par
 With `"apply": true` the response also has `"profile"`. New optional profile fields filled from a CV:
 `experience: {title, company, period}[]`, `education: string[]`, `leadsPeople`, `mentorsPeople`, `leadershipEvidence: string[]`
 (the literal phrases, for example "Led a team of four"). A skill is only returned if it is literally in the text, or is a listed
-alias of one; `Leadership` and `Mentoring` are added only when the text says so.
+alias of one; `Leadership` and `Mentoring` are added only when the text says so. The preview and the stored profile use the
+same name for each skill: a skill's own name wins over a broader one (`Playwright` stays `Playwright`, it is not stored as
+`Testing`), and a tool that only hints at a discipline (`Salesforce`) is kept as written.
 
 ## POST /api/humpty/mock/feedback
 

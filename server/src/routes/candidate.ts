@@ -5,7 +5,7 @@ import type { AuthEnv } from '../auth.ts';
 import { REVOKE_NOTE, introCards, pendingIntros, revokeIntro } from '../consent.ts';
 import type { Db } from '../db.ts';
 import { embed } from '../embed.ts';
-import { learnedAdjust, logSignal } from '../learn.ts';
+import { forgetSignals, learnedAdjust, logSignal } from '../learn.ts';
 import { rememberShown, shownFor, withChanges } from '../matchHistory.ts';
 import { matchJobs } from '../matching.ts';
 import * as repo from '../repo.ts';
@@ -72,8 +72,10 @@ export function candidateRoutes(db: Db): Hono<AuthEnv> {
 
   r.post('/jobs/:id/vote', observe(async (c) => {
     const { vote } = await c.req.json() as { vote: number };
-    if (vote !== 1 && vote !== -1) return;
     const id = c.req.param('id') as string;
+    // one vote per job: an undo (0) or a changed mind removes the earlier signal instead of leaving it to contradict the new one
+    forgetSignals(db, c.get('user').id, id, ['vote_up', 'vote_down']);
+    if (vote !== 1 && vote !== -1) return;
     logSignal(db, { userId: c.get('user').id, kind: vote === 1 ? 'vote_up' : 'vote_down', subjectId: id, ...(shownFor(db, c.get('user').id, id) ?? {}) });
   }));
 

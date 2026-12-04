@@ -221,12 +221,17 @@ export function extractSkills(text: string, opts: { strict?: boolean } = {}): st
   return extractSkillHits(text, opts).map((h) => h.skill);
 }
 
+/**
+ * The taxonomy name for one skill as someone wrote it. A skill's own name wins over being an alias of a broader one
+ * ("Playwright" stays Playwright, it does not become Testing), and an alias that only implies a skill (WEAK: "salesforce"
+ * for Sales Ops) is not rewritten at all. This is the same rule strict extraction uses, so a CV preview and the stored
+ * profile always show the same names.
+ */
 export function canonicalSkill(raw: string): string | null {
   const t = raw.trim().toLowerCase();
-  for (const [canonical, aliases] of Object.entries(TAXONOMY)) {
-    if (canonical.toLowerCase() === t || aliases.includes(t)) return canonical;
-  }
-  return null;
+  const own = KNOWN_SKILLS.find((c) => c.toLowerCase() === t);
+  if (own) return own;
+  return ALIAS_INDEX.find((a) => a.alias === t && !a.weak)?.canonical ?? null;
 }
 
 export function normalizeSkills(list: string[]): string[] {

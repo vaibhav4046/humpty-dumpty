@@ -113,7 +113,7 @@ export function rateLimit(key: string, max: number, windowMs: number): boolean {
 // ---------------- one-time tokens (password reset, email verification) ----------------
 
 export type TokenKind = 'reset' | 'verify';
-const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
+export const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
 
 /** Only the hash is stored, so a database leak does not leak usable links. One live token per user and kind. */
 export function createToken(db: Db, userId: string, kind: TokenKind, ttlMs: number): string {
@@ -133,9 +133,17 @@ export function consumeToken(db: Db, raw: string, kind: TokenKind): string | nul
 }
 
 export function purgeExpired(db: Db): void {
+  db.run("DELETE FROM kv WHERE k LIKE 'invite:%' AND json_extract(v, '$.exp') < ?", Date.now());
   db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
   db.run('DELETE FROM auth_tokens WHERE expires_at < ?', Date.now());
 }
+
+/**
+ * Set by a sign-up made while mail is configured, cleared when the address is confirmed (or the password reset by link).
+ * While it is set the account cannot be logged into: otherwise "sign up, then log in" would tell a stranger whether the
+ * address was new. Accounts older than this rule have no flag and keep working unconfirmed.
+ */
+export const pendingKey = (userId: string): string => `pending:${userId}`;
 
 /** Contacting real people needs a confirmed address. Local installs (no SMTP) are always verified. */
 export function assertVerified(user: User): void {

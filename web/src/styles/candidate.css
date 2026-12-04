@@ -102,3 +102,8 @@
   .hc-toast__x { min-width: 44px; min-height: 44px; }
   .chat .px-field__control { min-height: 44px; }
 }
+
+/* Home: a role from outside the usual picks, with the reason said out loud */
+.hc-explore { border-left: 4px solid var(--px-azure); }
+.hc-explore__why { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 0 10px 6px; }
+.hc-explore__why a { display: inline-flex; align-items: center; min-height: 44px; color: var(--px-ink); }

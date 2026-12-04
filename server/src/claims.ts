@@ -117,6 +117,8 @@ export async function verifyClaim(db: Db, userId: string, companyId: string, dep
 }
 
 export interface CompanyView {
+  /** the company row id, as POST /api/companies/:id/claim takes it; null for a group that only exists as a name on the employer's roles */
+  id: string | null;
   name: string; domain: string; claimed: boolean;
   boards: Array<{ id: string; provider: string; token: string; status: string; jobCount: number }>;
   /** the employer's own Dumpty roles at this company */
@@ -133,17 +135,17 @@ export function companiesFor(db: Db, userId: string): CompanyView[] {
     userId, userId, ...adopted);
   const roles = db.all<{ id: string; title: string; company: string }>('SELECT id, title, company FROM roles WHERE owner_id = ? ORDER BY created_at DESC', userId);
   const out = new Map<string, CompanyView>();
-  const add = (name: string, domain: string, claimed: boolean, boardIds: string[]): void => {
+  const add = (id: string | null, name: string, domain: string, claimed: boolean, boardIds: string[]): void => {
     const key = name.trim().toLowerCase();
     const boards = boardIds.flatMap((id) => db.get<BoardRow>('SELECT * FROM boards WHERE id = ?', id) ?? []);
-    const view = out.get(key) ?? { name, domain, claimed, boards: [], roleCount: 0, roles: [], jobCount: 0 };
+    const view = out.get(key) ?? { id, name, domain, claimed, boards: [], roleCount: 0, roles: [], jobCount: 0 };
     view.boards.push(...boards.map((b) => ({ id: b.id, provider: b.provider, token: b.token, status: b.status, jobCount: b.job_count })));
     view.jobCount += boards.reduce((n, b) => n + b.job_count, 0);
-    out.set(key, { ...view, domain: view.domain || domain, claimed: view.claimed || claimed });
+    out.set(key, { ...view, id: view.id ?? id, domain: view.domain || domain, claimed: view.claimed || claimed });
   };
-  for (const c of rows) add(c.name || c.domain, c.domain, c.claimed_by === userId, c.board_id ? [c.board_id] : []);
+  for (const c of rows) add(c.id, c.name || c.domain, c.domain, c.claimed_by === userId, c.board_id ? [c.board_id] : []);
   for (const r of roles) {
-    if (!out.has(r.company.trim().toLowerCase())) add(r.company, '', false, []);
+    if (!out.has(r.company.trim().toLowerCase())) add(null, r.company, '', false, []);
     const v = out.get(r.company.trim().toLowerCase())!;
     v.roles.push({ id: r.id, title: r.title });
     v.roleCount = v.roles.length;

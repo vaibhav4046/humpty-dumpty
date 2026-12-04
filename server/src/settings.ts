@@ -156,8 +156,10 @@ export function getInstanceSettings(db: Db): InstanceSettings {
 export function applyInstanceSettings(db: Db): InstanceSettings {
   const s = getInstanceSettings(db);
   config.demoData = s.demoMode; // takes effect immediately
-  config.jobScanEveryHours = s.scanEveryHours; // read when the scanner starts: needs a restart
-  config.liveJobSources = ENV.liveJobSources && s.enabledSources.length > 0; // same
+  // The scanner reads scanEveryHours and enabledSources from the database on every tick (ingest/scan.ts); these copies keep
+  // `config` truthful for the rest of the process (POST /api/jobs/scan checks liveJobSources).
+  config.jobScanEveryHours = s.scanEveryHours;
+  config.liveJobSources = ENV.liveJobSources && s.enabledSources.length > 0;
   return s;
 }
 
@@ -168,8 +170,8 @@ export function patchInstanceSettings(db: Db, patch: unknown): InstanceSettings 
   return applyInstanceSettings(db);
 }
 
-/** For the scanner: is this source switched on by the operator? */
-export const sourceEnabled = (db: Db, id: string): boolean => getInstanceSettings(db).enabledSources.includes(id);
+/** HD_LIVE_JOBS as the environment set it. The scanner starts on this, then obeys the stored operator settings tick by tick. */
+export const liveJobsEnv = (): boolean => ENV.liveJobSources;
 
 /** Sign-ups are open unless the operator closed them; the very first account can always be created (it becomes the admin). */
 export function registrationOpen(db: Db): boolean {

@@ -46,6 +46,10 @@ export function routeInfo(pathname: string, search = ''): RouteInfo {
   };
   if (path === '/') return { title: null, h1: null };
   if (path === '/docs') return { title: 'How it works', h1: null };
+  // the public pages render their own visible h1 and refine the title once their data is in
+  if (path === '/jobs') return { title: 'Open roles', h1: null };
+  if (path.startsWith('/jobs/')) return { title: 'Open role', h1: null };
+  if (path === '/join') return { title: 'Invitation', h1: null };
   if (simple[path]) return { title: simple[path], h1: simple[path] };
   if (path === '/humpty') {
     const t = HUMPTY_TABS[tab];

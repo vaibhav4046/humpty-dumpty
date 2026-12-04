@@ -1,5 +1,5 @@
 import type {
-  CandidateMatch, CandidateProfile, ChatEvent, ChatMessage, HiringBrief, Job, JobMatch, OutboxEmail, PipelineEntry, Role_, User,
+  CandidateMatch, CandidateProfile, ChatEvent, ChatMessage, HiringBrief, Job, JobMatch, OutboxEmail, PipelineEntry, PublicJob, Role_, User,
 } from '../../shared/types';
 
 export class ApiError extends Error {
@@ -62,7 +62,7 @@ export async function streamChat(path: string, body: unknown, onEvent: (e: ChatE
 
 export interface Health {
   ok: boolean;
-  llm: { provider: string; model: string; available: boolean; note: string; mode?: 'auto' | 'ollama' | 'openai' | 'off'; reachable?: boolean | null; hosted?: boolean; preset?: string; warning?: string };
+  llm: { provider: string; model: string; available: boolean; note: string; mode?: 'auto' | 'ollama' | 'openai' | 'claude' | 'off'; reachable?: boolean | null; hosted?: boolean; preset?: string; warning?: string };
   embeddings: { model: string; available: boolean | null };
   mail?: { delivery: 'smtp' | 'local-outbox'; emailConfigured?: boolean; notice?: string };
   emailConfigured?: boolean;
@@ -81,7 +81,11 @@ export interface SalaryView { min: number; max: number; currency: string; estima
 export interface FeedItem {
   job: Job; score: number; fit: JobMatch['fit']; reasons: string[]; gaps: string[]; take: string; visa: VisaSignal;
   salary: SalaryView | null; tracked: boolean; unseen: boolean; bucket: 'Today' | 'Yesterday' | 'This week' | 'Earlier';
+  /** from outside the usual picks, mixed in because the Exploration setting is on */
+  exploration?: boolean;
 }
+export interface PublicJobsPage { jobs: PublicJob[]; total: number; page: number; pageSize: number }
+export interface InviteInfo { company: string; boardIds: string[] }
 export interface CompanyCard {
   company: string; openRoles: number; titles: string[]; locations: string[]; topSkills: string[];
   medianPay: { value: number; currency: string } | null; bestScore: number; sponsors: boolean;
@@ -111,7 +115,7 @@ export type PipelineItem = PipelineEntry & { candidate: CandidateMatch };
 export const api = {
   health: () => get<Health>('/api/health'),
   me: () => get<{ user: User | null }>('/api/me'),
-  signup: (b: { email: string; name: string; password: string; role: 'candidate' | 'company' }) => post<{ user: User }>('/api/auth/signup', b),
+  signup: (b: { email: string; name: string; password: string; role: 'candidate' | 'company' }) => post<{ user: User | null; checkEmail?: boolean; message?: string }>('/api/auth/signup', b),
   login: (b: { email: string; password: string }) => post<{ user: User }>('/api/auth/login', b),
   logout: () => post<{ ok: true }>('/api/auth/logout'),
   forgot: (email: string) => post<{ ok: true; message: string }>('/api/auth/forgot', { email }),
@@ -121,6 +125,9 @@ export const api = {
   deleteAccount: (password: string) => request<{ ok: true }>('DELETE', '/api/me', { password }),
   changePassword: (current: string, next: string) => post<{ ok: true }>('/api/me/password', { current, next }),
   outbox: () => get<{ emails: OutboxEmail[] }>('/api/outbox'),
+  /** Guest-safe: open roles from employers' own boards and direct listings. */
+  publicJobs: (q = '', page = 1) => get<PublicJobsPage>(`/api/public/jobs?page=${page}${q ? `&q=${encodeURIComponent(q)}` : ''}`),
+  invite: (token: string) => get<InviteInfo>(`/api/public/invites/${encodeURIComponent(token)}`),
   scanJobs: () => post<{ results: Array<{ source: string; fetched: number; added: number; error?: string }> }>('/api/jobs/scan'),
 
   humpty: {

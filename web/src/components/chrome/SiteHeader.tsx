@@ -44,6 +44,7 @@ export function SiteHeader() {
           {user?.role === 'company' && <NavLink to="/dumpty">Dumpty</NavLink>}
           {user && <NavLink to="/outbox">Outbox</NavLink>}
           {user && <NavLink to="/account">Account</NavLink>}
+          {!user && <NavLink to="/jobs">Jobs</NavLink>}
           <NavLink to="/docs">How it works</NavLink>
         </nav>
         <div className="app-user">

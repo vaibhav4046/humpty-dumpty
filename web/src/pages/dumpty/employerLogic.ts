@@ -1,4 +1,4 @@
-import type { Criterion, OutboxEmail, PipelineStage } from '../../../../shared/types';
+import type { Criterion, PipelineStage } from '../../../../shared/types';
 
 // Pure helpers for the employer screens (kept out of the components so they are unit-tested).
 
@@ -47,23 +47,12 @@ export function locationChips(location: string): string[] {
     return true;
   });
 }
-export const joinLocations = (chips: string[]): string => chips.join(' or ').slice(0, 80);
+/** The saved list when the brief has one, otherwise the older single string split into places. */
+export const briefLocations = (b: { location: string; locations?: string[] }): string[] => (b.locations?.length ? locationChips(b.locations.join(', ')) : locationChips(b.location));
 
 /** Must-haves first, then nice-to-haves, each group keeping the server's order. */
 export function orderCriteria(cs: Criterion[]): Criterion[] {
   return [...cs.filter((c) => c.must), ...cs.filter((c) => !c.must)];
-}
-
-export interface IntroContact { contact: string | null; skills: string | null }
-
-/** The employer's intro email carries what the candidate agreed to share. Read it back so the board can show it. */
-export function introContactFor(emails: OutboxEmail[], name: string): IntroContact | null {
-  const want = name.trim().toLowerCase();
-  if (!want) return null;
-  const mail = emails.find((e) => e.kind === 'intro' && e.subject.toLowerCase().startsWith(`introduction: ${want} <>`));
-  if (!mail) return null;
-  const line = (label: string): string | null => mail.body.split(/\r?\n/).find((l) => l.toLowerCase().startsWith(`${label.toLowerCase()}:`))?.slice(label.length + 1).trim() || null;
-  return { contact: line('Contact'), skills: line('Skills') };
 }
 
 /** Turns the server's pipeline refusals into one plain sentence. Unknown errors pass through unchanged. */
@@ -82,22 +71,32 @@ export function describeClaimMiss(domain: string): string {
   return `We looked for the line in a DNS TXT record on ${domain} and in https://${domain}${WELL_KNOWN} and found neither. DNS changes can take from a few minutes to a few hours to show up. Check the value matches exactly, then try again.`;
 }
 
-// ---------- remembered companies (the server has no "my companies" list yet) ----------
+/** The server's own sentence when it has one (a DNS timeout, say), otherwise the plain "found neither" explanation. */
+export const claimMissText = (domain: string, note?: string | null): string => note?.trim() || describeClaimMiss(domain);
+
+/** Board preview rows: the newer `roles` (with a location each), or the older bare `titles`. */
+export function detectedRoles(d: { titles: string[]; roles?: Array<{ title: string; location?: string | null }> }): Array<{ title: string; location: string }> {
+  return d.roles?.length ? d.roles.map((r) => ({ title: r.title, location: r.location?.trim() ?? '' })) : d.titles.map((title) => ({ title, location: '' }));
+}
+
+/** "greenhouse:acme" -> { provider, token }. */
+export function splitBoardId(id: string): { provider: string; token: string } | null {
+  const i = id.indexOf(':');
+  return i > 0 && i < id.length - 1 ? { provider: id.slice(0, i), token: id.slice(i + 1) } : null;
+}
+
+// ---------- companies remembered by older versions (the list now comes from GET /api/dumpty/companies) ----------
 
 export interface SavedCompany { id: string; name: string; domain: string }
-const KEY = (userId: string): string => `hd.employer.companies.${userId}`;
-type Store = Pick<Storage, 'getItem' | 'setItem'>;
+export const COMPANIES_KEY = (userId: string): string => `hd.employer.companies.${userId}`;
+const KEY = COMPANIES_KEY;
+type Store = Pick<Storage, 'getItem'>;
 
+/** Read-only fallback for when the companies endpoint fails. Nothing writes this key any more. */
 export function loadCompanies(userId: string, store: Store): SavedCompany[] {
   try {
     const raw = JSON.parse(store.getItem(KEY(userId)) ?? '[]') as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.filter((c): c is SavedCompany => !!c && typeof (c as SavedCompany).id === 'string' && typeof (c as SavedCompany).domain === 'string').slice(0, 20);
   } catch { return []; }
-}
-
-export function saveCompany(userId: string, store: Store, c: SavedCompany): SavedCompany[] {
-  const next = [c, ...loadCompanies(userId, store).filter((x) => x.id !== c.id)].slice(0, 20);
-  try { store.setItem(KEY(userId), JSON.stringify(next)); } catch { /* private mode: the list lives for this visit only */ }
-  return next;
 }

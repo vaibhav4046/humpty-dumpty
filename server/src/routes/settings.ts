@@ -64,7 +64,7 @@ export function settingsRoutes(db: Db, deps: SettingsDeps = { emailAvailable: ma
           list: boards.slice(0, BOARD_LIST_MAX).map((b) => ({ id: b.id, provider: b.provider, company: b.company, status: b.status, jobCount: b.job_count, origin: b.origin, lastOkAt: b.last_ok_at })),
         },
       },
-      appliesWhen: { demoMode: 'immediately', registrationOpen: 'immediately', scanEveryHours: 'after a restart', enabledSources: 'after a restart (the scanner does not read per-source switches yet)' },
+      appliesWhen: { demoMode: 'immediately', registrationOpen: 'immediately', scanEveryHours: 'within a minute (the scanner reads it on every tick)', enabledSources: 'on the next scan (each source is checked before it is fetched)' },
     });
   });
 

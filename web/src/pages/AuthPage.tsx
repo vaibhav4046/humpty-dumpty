@@ -6,6 +6,7 @@ import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { Sprite } from '../pixel';
+import { afterAuthPath, readInvite } from './public/publicLogic';
 
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { user, login, signup } = useAuth();
@@ -19,7 +20,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (user) return <Navigate to={user.role === 'candidate' ? '/humpty' : '/dumpty'} replace />;
+  // an invited employer (see /join) carries the invite in sessionStorage and lands on the claim screen
+  if (user) return <Navigate to={afterAuthPath(user.role, !!readInvite(window.sessionStorage))} replace />;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,7 +29,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     setError('');
     try {
       const u = mode === 'login' ? await login(email, password) : await signup({ email, name, password, role });
-      nav(u.role === 'candidate' ? '/humpty' : '/dumpty', { replace: true });
+      if ('checkEmail' in u) { nav('/login', { replace: true, state: { notice: u.checkEmail } }); return; }
+      nav(afterAuthPath(u.role, !!readInvite(window.sessionStorage)), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something went wrong');
     } finally {

@@ -78,6 +78,16 @@ export function logSignal(db: Db, s: SignalInput): void {
   }
 }
 
+/** Take back what a person said about one subject (an undone or changed vote), so it stops teaching the ranking. */
+export function forgetSignals(db: Db, userId: string, subjectId: string, kinds: SignalKind[]): void {
+  try {
+    db.run(`DELETE FROM signals WHERE user_id = ? AND subject_id = ? AND kind IN (${kinds.map(() => '?').join(', ')})`, userId, subjectId, ...kinds);
+    forget(db, userId);
+  } catch {
+    /* intentionally silent, like logSignal */
+  }
+}
+
 /** Keep only the newest `cap` rows for a person. Returns how many were removed. */
 export function trimSignals(db: Db, userId: string, cap = SIGNAL_CAP): number {
   const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM signals WHERE user_id = ?', userId)?.n ?? 0;

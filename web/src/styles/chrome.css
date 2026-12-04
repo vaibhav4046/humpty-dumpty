@@ -59,3 +59,7 @@
   .why__grid { grid-template-columns: 1fr; }
   .why__side > :nth-child(2) { margin-left: 0; }
 }
+
+/* ---- header tap targets: 44px at every width ---- */
+.app-nav a { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; }
+.app-user .px-btn--sm { min-height: 44px; }

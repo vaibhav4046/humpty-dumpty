@@ -207,7 +207,10 @@ test('email verification gates contacting people when SMTP is on, and is automat
   try {
     const boss = new Client(app);
     const su = await boss.req('POST', '/api/auth/signup', SIGNUP('boss@real.dev', 'company'));
-    assert.equal(su.body.user.verified, false);
+    assert.equal(su.body.checkEmail, true, 'with mail on, sign-up answers "check your inbox" and signs nobody in');
+    // an account from before sign-up required confirmation first: signed in but unconfirmed, which is who the gate below is for
+    db.run("DELETE FROM kv WHERE k LIKE 'pending:%'");
+    assert.equal((await boss.req('POST', '/api/auth/login', { email: 'boss@real.dev', password: 'correct horse' })).body.user.verified, false);
     const role = (await boss.req('POST', '/api/dumpty/roles', { title: 'Platform Engineer', company: 'Acme' })).body.role;
     assert.equal((await boss.req('PATCH', `/api/dumpty/roles/${role.id}`, { listed: true })).status, 403);
     assert.equal((await boss.req('POST', `/api/dumpty/roles/${role.id}/candidates/x/intro`)).status, 403);

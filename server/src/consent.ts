@@ -96,7 +96,7 @@ function contactFor(db: Db, role: RoleRecord, candidateId: string): PipelineCont
   const cand = repo.getCandidateRecord(db, candidateId);
   if (!cand) return null;
   const simulated = !cand.email;
-  return { name: cand.name, email: cand.email ?? `${cand.name.toLowerCase().replace(/s+/g, '.')}@demo.invalid`, simulated, schedulingUrl: role.schedulingUrl || null };
+  return { name: cand.name, email: cand.email ?? `${cand.name.toLowerCase().replace(/\s+/g, '.')}@demo.invalid`, simulated, schedulingUrl: role.schedulingUrl || null };
 }
 
 /** Pipeline entries with their candidate cards. Names stay hidden in blind mode until the candidate said yes. */

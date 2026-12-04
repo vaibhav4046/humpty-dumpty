@@ -3,7 +3,7 @@ import { employerApi } from '../../api.employer';
 import type { ClaimStart } from '../../api.employer';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelTag } from '../../pixel/ui/PixelTag';
-import { WELL_KNOWN, describeClaimMiss } from './employerLogic';
+import { WELL_KNOWN, claimMissText } from './employerLogic';
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
@@ -34,7 +34,7 @@ export function ClaimPanel({ companyId, domain, name }: { companyId: string; dom
     try {
       const r = await employerApi.verifyClaim(companyId);
       if (r.verified) setVerified({ method: r.method });
-      else setResult(describeClaimMiss(domain));
+      else setResult(claimMissText(domain, r.note));
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -73,7 +73,7 @@ export function ClaimPanel({ companyId, domain, name }: { companyId: string; dom
 
       <div className="row">
         <PixelButton loading={busy} onClick={() => void check()}>Check now</PixelButton>
-        <span className="small muted" aria-live="polite">{busy ? "Checking DNS, then the file. A slow DNS answer can take up to a minute." : "Looks at DNS first, then the file."}</span>
+        <span className="small muted" aria-live="polite">{busy ? "Checking DNS, then the file. This takes up to 10 seconds." : "Looks at DNS first, then the file."}</span>
       </div>
       {result && <p className="small emp-miss" role="status">{result}</p>}
       {err && <p className="err" role="alert">{err}</p>}

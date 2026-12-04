@@ -7,7 +7,7 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login(email: string, password: string): Promise<User>;
-  signup(b: { email: string; name: string; password: string; role: 'candidate' | 'company' }): Promise<User>;
+  signup(b: { email: string; name: string; password: string; role: 'candidate' | 'company' }): Promise<User | { checkEmail: string }>;
   logout(): Promise<void>;
   refresh(): Promise<void>;
 }
@@ -31,6 +31,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const signup = useCallback(async (b: Parameters<typeof api.signup>[0]) => {
     const r = await api.signup(b);
+    // with email configured the server never says whether the address was new: it asks the person to confirm by email
+    if (!r.user) return { checkEmail: r.message ?? 'Check your email to finish creating your account.' };
     setUser(r.user);
     return r.user;
   }, []);

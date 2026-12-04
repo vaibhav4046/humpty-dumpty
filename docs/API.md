@@ -15,8 +15,8 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | Method and path | Access | What it does |
 |---|---|---|
 | `GET /health` | public | `ok`, `llm` status (mode, provider, model, `available`, `hosted`, `warning`), `embeddings`, `mail` and `emailConfigured`, `demoMode`, counts of jobs and candidates |
-| `POST /auth/signup` | public | `{ email, name, password (8+), role: "candidate" \| "company" }`. Rate limited (20 an hour per IP). `403` when the admin closed sign-ups (the first account is always allowed) |
-| `POST /auth/login` | public | `{ email, password }`. 10 tries per 15 minutes per email |
+| `POST /auth/signup` | public | `{ email, name, password (8+), role: "candidate" \| "company" }`. Rate limited (20 an hour per IP). `403` when the admin closed sign-ups (the first account is always allowed). The answer depends on whether mail is configured, see "Sign-up answers" below |
+| `POST /auth/login` | public | `{ email, password }`. 10 tries per 15 minutes per email. With mail configured, an address that signed up but has not opened its confirmation link gets the same `401` as a wrong password |
 | `POST /auth/logout` | public | ends the session |
 | `GET /me` | public | `{ user }`, `null` when signed out |
 
@@ -37,7 +37,7 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 |---|---|
 | `GET /humpty/history` | chat history, profile, discoverability |
 | `POST /humpty/chat` | `{ text }`; streams the reply as SSE and ends with a `heard` event |
-| `GET /humpty/profile` | profile and discoverability |
+| `GET /humpty/profile` | `{ id, profile, networkOptIn, missing }`. `missing` lists what is still empty, from `role`, `years`, `skills`, `goals`, `where`, `salary`, `dealbreakers`, `openness` (same names as `PATCH`) |
 | `PUT /humpty/profile` | older whole-field edit |
 | `PATCH /humpty/profile` | set or clear any field, add or remove list items (see API-PROFILE-EDIT) |
 | `POST /humpty/cv` | `{ text, apply }`; preview or apply a pasted CV; the text is never stored |
@@ -47,7 +47,7 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `GET /humpty/jobs/:id` | one role with its match and similar roles |
 | `POST /humpty/jobs/:id/interest` | apply to a directly listed role; applying is the consent. Needs a confirmed email (when mail is on) and a profile at least 40% complete |
 | `POST /humpty/jobs/:id/seen` | mark a role seen |
-| `POST /humpty/jobs/:id/vote` | `{ vote: 1 \| -1 \| 0 }` |
+| `POST /humpty/jobs/:id/vote` | `{ vote: 1 \| -1 \| 0 }`. `0` undoes the vote and removes its learning signal; changing a vote replaces the earlier signal |
 | `GET /humpty/companies` | company cards with your best score per company |
 | `GET /humpty/home` | digest: new for you, top picks, recently tracked, top companies, pending intros |
 | `GET /humpty/matches` | ranked matches (older list) |
@@ -87,9 +87,13 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | Method and path | Access | What it does |
 |---|---|---|
 | `GET /public/jobs` | public | employer-sourced open roles only (ATS boards and direct listings), 20 a page, `?page=` and `?q=`; no personal data. 120 requests a minute per IP |
+| `GET /public/jobs/:id` | public | `{ job }` (one `PublicJob`), `404` for anything a guest may not see |
+| `GET /public/companies` | public | `{ companies: [{ name, openJobs, claimed }], total }`, most roles first, at most 500, `?q=` filters by name. Same guest-safe set as `/public/jobs` |
+| `POST /dumpty/invites` | user | `{ company }`: a link to hand to someone at that company. 10 a day. Nothing is emailed. See "Employer invites" |
+| `GET /public/invites/:token` | public | `{ company, boardIds }` or `404` (unknown, used or older than 14 days) |
 | `GET /jobs/:id/liveness` | user | is the posting still up (`open`, `closed`, `unknown`); cached for hours |
 | `POST /boards/detect` | user | `{ url }` careers page or domain; finds the ATS board and previews its open roles. 20 an hour |
-| `POST /boards/adopt` | company | `{ provider, token, domain }`; registers and scans the board, creates the company row. 10 an hour |
+| `POST /boards/adopt` | company | `{ provider, token, domain, invite? }`; registers and scans the board, creates the company row. 10 an hour |
 | `POST /companies/:id/claim` | company | returns the proof line `humpty-verify=<secret>`, the DNS host, and the `/.well-known/humpty-verify.txt` URL |
 | `POST /companies/:id/claim/verify` | company | checks DNS TXT first, then the file. 30 an hour |
 | `GET /jobs` | user | plain keyword list of all stored jobs (first 100) |
@@ -106,11 +110,26 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `POST /admin/reprobe` | admin | re-check the model server and return its status. 403 for non-admins |
 | `POST /digest/run` | admin | run all digests for everyone now. 403 for non-admins |
 
-The last two are checked only for sign-in in `server/src/app.ts`. On a public server, treat that as a known gap until they are admin-gated.
+## Sign-up answers
+
+- **Mail not configured** (local installs): `200 { user }` with the session cookie, and `409` when the address already has an account. The `409` gives away that the address is taken. It stays because the alternative strands the person: a "check your inbox" answer is useless on a server that cannot send to any inbox.
+- **Mail configured**: always `200 { ok: true, user: null, checkEmail: true, message }`, no cookie, for a new address and a taken one alike. A new address gets a confirmation link (`/verify?token=`); after `POST /auth/verify` the person logs in. Until then `POST /auth/login` answers `401` like a wrong password. An address that already has an account gets a "you already have an account" email with the log-in and reset links, and nothing about the account changes. An address that signed up but never confirmed is replaced by the newest sign-up (the old link stops working). At most 3 such emails an hour go to one address.
+- Accounts created before this rule that never confirmed can still log in; they see the usual `403 confirm your email first` on actions that contact people.
+
+## Employer invites
+
+`POST /api/dumpty/invites` (any signed-in account) with `{ "company": "Acme" }` returns `{ link, company, boardIds, expiresAt }`. The company must already have open public roles here (`404` otherwise); the name is matched without regard to case and returned as the roles spell it. `link` is `<HD_PUBLIC_URL>/join?invite=<token>`. The server sends no email: the person who made the link decides who receives it. Only a hash of the token is stored.
+
+`GET /api/public/invites/:token` returns `{ company, boardIds }`, where `boardIds` are `provider:token` ids to pre-select in the claim flow (empty when the company only has directly listed roles). Reading does not use the invite up. It is used up when a company account adopts one of those boards with `POST /api/boards/adopt { provider, token, domain, invite }`, and it expires after 14 days.
+
+## Sitemap and robots (not under `/api`)
+
+- `GET /sitemap.xml`: `/`, `/jobs`, one `/jobs?q=<company>` per company with public roles and one `/jobs/<id>` per public role, all on `HD_PUBLIC_URL`. Only open, employer-sourced roles (never demo or aggregator rows). At most 5000 URLs.
+- `GET /robots.txt`: allows everything except `/api/` (but allows `/api/public/`, which the public pages load) and points at the sitemap.
 
 ## Added in the latest pass
 
-- `GET /dumpty/companies` (company user): the companies you claimed, started a claim on, or adopted a board for, plus a group for each company name on your roles. Each has `name`, `domain`, `claimed`, `boards[]`, `roleCount`, `roles[]`, `jobCount`.
+- `GET /dumpty/companies` (company user): the companies you claimed, started a claim on, or adopted a board for, plus a group for each company name on your roles. Each has `id` (what `POST /companies/:id/claim` takes; `null` for a group that is only a name on your roles), `name`, `domain`, `claimed`, `boards[]`, `roleCount`, `roles[]`, `jobCount`.
 - `PUT /dumpty/roles/:id/brief` accepts `locations: string[]` (up to 10, 1 to 80 characters each).
 - Pipeline items from `/dumpty/roles/:id/pipeline` and `/pipeline/board` carry `contact`: `{name, email, simulated, schedulingUrl}` once the intro is accepted, otherwise `null`.
 - Board detect returns `roles: [{title, location}]` next to the older `titles`.

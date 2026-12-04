@@ -211,7 +211,6 @@ Not done: logging in on anyone's behalf, reading private API responses, calling 
 - Without Ollama or the optional in-process model, semantic scoring is TF-IDF.
 - Salary benchmarks and pay estimates come from this app's own job list and are directional. An estimate needs at least 3 comparable postings and is always labelled.
 - Visa detection is wording-based (regex over the posting). "Visa not mentioned" is the honest default. Always confirm with the employer. No company funding or growth data is shown.
-- Not every saved setting is applied yet: the weekly digest frequency, per-source scan switches and scan cadence (these apply after a restart). See [docs/API-SETTINGS.md](docs/API-SETTINGS.md).
 - The first account on an instance is the admin unless `HD_ADMIN_EMAIL` is set.
 - Voice needs a browser with microphone permission and, in production, HTTPS. Whisper and Kokoro download model weights on first use.
 - Not load-tested. Single-process SQLite.

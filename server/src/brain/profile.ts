@@ -68,7 +68,8 @@ export function extractOpenness(text: string): CandidateProfile['openness'] | nu
 
 export type ProfilePatch = Partial<Omit<CandidateProfile, 'completeness'>>;
 
-const LOCATION_CUE = /\b(?:i['’]?m|i am|im|based|live|living|located|from|near|moved|moving|work(?:ing)? (?:in|from)|reside|city is|location is)\b/i;
+const LOCATION_CUE = /\b(?:i['’]?m|i am|im|based|live|living|located|from|near|moved|moving|work(?:s|ing)? (?:in|from|as)|reside|city is|location is)\b/i;
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const NONE_PHRASE =/\b(nothing|none|no dealbreakers|not really|nope|all good)\b/i;
 
 export interface Turn { patch: ProfilePatch; ops: TurnOps }
@@ -98,8 +99,10 @@ export function interpretTurn(text: string, focus: ProfileField | null, current:
   const company = companyFromText(read);
   if (company) patch.currentCompany = company;
 
-  // a city only counts as "where I am" when the person says so ("I'm in", "based in", "live in") or was just asked
-  const loc = focus === 'where' || LOCATION_CUE.test(read) ? extractLocation(read) : null;
+  // a city only counts as "where I am" when the person says so ("I'm in", "based in", "live in"), was just asked, or names
+  // it straight after their job ("Backend engineer in Leeds"; not "backend engineer roles in Leeds")
+  const titleThenPlace = !!title && new RegExp(`${escapeRe(title)}\\s*,?\\s+(?:based\\s+)?in\\s`, 'i').test(read);
+  const loc = focus === 'where' || titleThenPlace || LOCATION_CUE.test(read) ? extractLocation(read) : null;
   if (loc) patch.location = loc;
   const wm = extractWorkModes(corr.rest);
   if (wm.modes.length === 1) { patch.remotePref = wm.modes[0]; patch.remoteModes = []; }

@@ -160,7 +160,7 @@ HD_BOARDS=greenhouse:gitlab,lever:spotify,ashby:ramp
 
 **Clean-up.** Postings that leave a feed or board are closed on the next scan. The same role from two sources is merged and the employer's own ATS wins. Opening a role in Explore does a quick live check against the provider (cached for hours; an unclear answer means "unknown", never "closed").
 
-**Operator switches.** The admin account can change demo mode, open sign-ups, scan cadence and enabled sources in Settings (`/api/admin/settings`). Demo mode applies at once. Scan cadence and sources apply after a restart, and per-source switching is stored but not yet read by the scanner (see `docs/API-SETTINGS.md`).
+**Operator switches.** The admin account can change demo mode, open sign-ups, scan cadence and enabled sources in Settings (`/api/admin/settings`). Demo mode applies at once. A switched-off source is skipped from the next scan, and a new scan cadence applies within a minute; no restart is needed. Jobs already stored from a switched-off source stay until they close.
 
 **Employers on your instance** can bring their own jobs: Dumpty, "Bring your roles" (`/dumpty/bring`), paste a careers URL or domain. The server detects the board (20 detections an hour per user), previews it, and on adopt (10 an hour) registers and scans it at once. To mark the company as claimed, the employer publishes the line `humpty-verify=<secret>` either as a DNS TXT record on the domain or as a plain-text file at `https://<domain>/.well-known/humpty-verify.txt`. Verification checks DNS first, then the file, and is limited to 30 tries an hour. Detection and file checks refuse private and loopback addresses.
 
@@ -277,4 +277,3 @@ The "verified" items come from the author's own runs and from the test files in 
 - **Live readers** for SmartRecruiters, Recruitee, Teamtailor and Personio (the live check above did not list them), and whether all 173 seed boards still answer. A board that returns 404 three times is marked dead automatically.
 - **Company claims** against real DNS and real websites (DNS TXT and the `.well-known` file).
 - **Autopilot over days** of real use, and its email channel with a real mail provider.
-- Settings that are stored but not applied by the server yet: the weekly digest frequency (both sides) and, until a restart, scan cadence and per-source switches (see `docs/API-SETTINGS.md`).

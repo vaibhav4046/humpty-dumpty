@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
 import type { Role } from '../../shared/types.ts';
-import { clientIp, createUser, endSession, findUserByLogin, isHttps, rateLimit, requireJson, requireUser, startSession, userFromRequest } from './auth.ts';
+import { clientIp, createUser, endSession, findUserByLogin, hashPassword, isHttps, pendingKey, rateLimit, requireJson, requireUser, startSession, userFromRequest } from './auth.ts';
 import type { AuthEnv } from './auth.ts';
 import { config, demoMode } from './config.ts';
 import type { Db } from './db.ts';
@@ -13,12 +13,13 @@ import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
 import { EMAIL_NOT_CONFIGURED, mailEnabled, mailMode } from './mailer.ts';
 import * as repo from './repo.ts';
-import { accountRoutes, sendVerification } from './routes/account.ts';
+import { accountRoutes, eraseUser, sendAlreadyRegistered, sendVerification } from './routes/account.ts';
 import { candidateRoutes } from './routes/candidate.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
 import { exploreRoutes } from './routes/explore.ts';
 import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
+import { inviteRoutes } from './routes/invites.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { supplyRoutes } from './routes/supply.ts';
 import { isAdmin, registrationOpen } from './settings.ts';
@@ -29,6 +30,16 @@ const signup = z.object({
   email: z.email().max(200), name: z.string().min(1).max(80), password: z.string().min(8).max(200),
   role: z.enum(['candidate', 'company']),
 });
+
+/** The sitemap protocol allows 50,000 URLs a file; this server stops far earlier so one request stays cheap. */
+export const SITEMAP_MAX_URLS = 5000;
+const xmlEscape = (s: string): string => s.replace(/[<>&'"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** What POST /api/auth/signup answers when mail is configured, for a new address and for a taken one alike. */
+export const SIGNUP_CHECK_EMAIL = {
+  ok: true, user: null, checkEmail: true,
+  message: 'Check your inbox. We sent an email to that address with the next step: open it to finish, then log in.',
+} as const;
 
 /** serveStatic resolves `root` against the process cwd, so derive it from the real dist path instead of assuming the cwd. */
 export function staticRoot(cwd: string, dist: string): string {
@@ -71,19 +82,45 @@ export function createApp(db: Db): Hono<AuthEnv> {
     if (!rateLimit(`signup:${clientIp(c)}`, 20, 3600_000)) throw new HttpError(429, 'too many sign-ups, try later');
     const b = await body(c, signup);
     if (!registrationOpen(db)) throw new HttpError(403, 'sign-ups are closed on this server');
-    if (db.get('SELECT 1 FROM users WHERE email = ?', b.email.toLowerCase())) throw new HttpError(409, 'We could not create that account. If you already have one, log in or reset your password.');
-    const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
-    if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
-    sendVerification(db, user);
-    startSession(db, c, user.id);
-    return c.json({ user });
+    const email = b.email.toLowerCase();
+    let existing = db.get<{ id: string; email: string; name: string }>('SELECT id, email, name FROM users WHERE email = ?', email);
+    if (!mailEnabled()) {
+      // No mail: the 409 stays. A neutral "check your inbox" would strand a local user, because no inbox will ever get the
+      // note or a confirmation link. The cost (this answer shows the address is taken) is accepted only for mail-less installs.
+      if (existing) throw new HttpError(409, 'We could not create that account. If you already have one, log in or reset your password.');
+      const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
+      if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
+      startSession(db, c, user.id);
+      return c.json({ user });
+    }
+    // Mail is configured: the answer, the cookies and the work done are the same whether or not the address has an account.
+    // Nobody is signed in here; the next step always arrives by email (a confirmation link, or a note to the existing owner).
+    const mayMail = rateLimit(`signup:mail:${email}`, 3, 3600_000); // a stranger must not be able to flood someone's inbox
+    if (existing && mayMail && db.kvGet(pendingKey(existing.id))) {
+      // never confirmed and never signed in, so it holds nothing: the newest sign-up replaces it (and its old link dies)
+      eraseUser(db, existing.id);
+      existing = undefined;
+    }
+    if (existing || !mayMail) {
+      hashPassword(b.password); // same scrypt cost as creating an account, so timing does not tell the cases apart
+      if (existing && mayMail) sendAlreadyRegistered(db, existing);
+    } else {
+      const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
+      if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
+      db.kvSet(pendingKey(user.id), '1');
+      sendVerification(db, user);
+    }
+    return c.json(SIGNUP_CHECK_EMAIL);
   });
 
   app.post('/api/auth/login', async (c) => {
     const b = await body(c, z.object({ email: z.string().max(200), password: z.string().max(200) }));
     if (!rateLimit(`login:${b.email.toLowerCase()}`, 10, 900_000)) throw new HttpError(429, 'too many attempts, wait 15 minutes');
     const user = findUserByLogin(db, b.email, b.password);
-    if (!user) throw new HttpError(401, 'wrong email or password');
+    // an address that signed up but has not confirmed yet answers exactly like a wrong password (see pendingKey)
+    if (!user || (mailEnabled() && db.kvGet(pendingKey(user.id)))) {
+      throw new HttpError(401, mailEnabled() ? 'wrong email or password (if you have just signed up, open the confirmation link we emailed you first)' : 'wrong email or password');
+    }
     startSession(db, c, user.id);
     return c.json({ user });
   });
@@ -99,6 +136,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api/humpty', candidateRoutes(db)); // before humptyRoutes on purpose: its GET /matches and /intros take precedence
   app.route('/api/humpty', humptyRoutes(db));
   app.route('/api/humpty', exploreRoutes(db));
+  app.route('/api', inviteRoutes(db)); // before the dumpty routes: POST /api/dumpty/invites is open to candidates too
   app.route('/api/dumpty', dumptyRoutes(db));
   app.route('/api/dumpty', hiringRoutes(db));
   app.route('/api', supplyRoutes(db));
@@ -122,6 +160,19 @@ export function createApp(db: Db): Hono<AuthEnv> {
   const adminOnly = (u: Parameters<typeof isAdmin>[1]): void => { if (!isAdmin(db, u)) throw new HttpError(403, 'only the server admin can do this'); };
   app.post('/api/admin/reprobe', requireUser(db), async (c) => { adminOnly(c.get('user')); return c.json(await probeLlm()); });
   app.post('/api/digest/run', requireUser(db), async (c) => { adminOnly(c.get('user')); return c.json(await runAllDigests(db)); });
+
+  // ----- crawlable supply: only what a guest may already see (open, employer-sourced, never demo or aggregator rows) -----
+  app.get('/robots.txt', (c) => c.text(`User-agent: *\nAllow: /api/public/\nDisallow: /api/\nSitemap: ${config.publicUrl}/sitemap.xml\n`));
+  app.get('/sitemap.xml', (c) => {
+    if (!rateLimit(`sitemap:${clientIp(c)}`, 30, 60_000)) throw new HttpError(429, 'slow down a little');
+    const paths = [
+      '/', '/jobs',
+      ...repo.publicCompanies(db, '', SITEMAP_MAX_URLS).companies.map((co) => `/jobs?q=${encodeURIComponent(co.name)}`),
+      ...repo.publicJobIds(db, SITEMAP_MAX_URLS).map((id) => `/jobs/${encodeURIComponent(id)}`),
+    ].slice(0, SITEMAP_MAX_URLS);
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `<url><loc>${xmlEscape(config.publicUrl + p)}</loc></url>`).join('\n')}\n</urlset>\n`;
+    return c.body(xml, 200, { 'content-type': 'application/xml; charset=utf-8' });
+  });
 
   // ----- static web app (production build) -----
   const index = resolve(config.webDist, 'index.html');

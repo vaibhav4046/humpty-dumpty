@@ -4,7 +4,7 @@
 // Every skill returned is literally in the text (or a listed alias of one); the preview says what was ignored.
 import type { ProfilePatch } from './brain/profile.ts';
 import { extractLeadership } from './leadership.ts';
-import { extractLocation, extractSkills, extractYears, inferSeniority, titleFromText } from './skills.ts';
+import { canonicalSkill, extractLocation, extractSkills, extractYears, inferSeniority, titleFromText } from './skills.ts';
 
 export interface CvResult {
   patch: ProfilePatch;
@@ -118,9 +118,8 @@ function literalSkills(lines: string[]): { kept: string[]; skipped: string[] } {
       if (!t) continue;
       const words = t.split(/\s+/).length;
       if (t.length < 2 || t.length > 30 || words > 3 || /^\d+$/.test(t)) { skipped.push(t.slice(0, 40)); continue; }
-      // canonicalSkill() would turn "Playwright" into "Testing"; strict extraction maps only the item itself
-      const hit = extractSkills(t, { strict: true });
-      const name = hit.length === 1 ? hit[0] : t;
+      // the name the profile will store (mergeProfile normalises with the same function), so preview and apply agree
+      const name = canonicalSkill(t) ?? t;
       if (!kept.some((k) => k.toLowerCase() === name.toLowerCase())) kept.push(name);
     }
   }

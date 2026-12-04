@@ -11,6 +11,7 @@ import { realHttp, sharedPolite } from '../ingest/http.ts';
 import type { HttpFn, Polite } from '../ingest/http.ts';
 import * as repo from '../repo.ts';
 import { isPublicHttpUrl } from '../services.ts';
+import { burnInvite, readInvite } from './invites.ts';
 import { HttpError, body } from './util.ts';
 
 /** Everything that touches the network, swappable so tests run on saved fixtures. */
@@ -26,7 +27,7 @@ export interface SupplyDeps {
 export const supplyDeps: SupplyDeps = { polite: sharedPolite, http: realHttp, guard: isPublicHttpUrl };
 
 const detectBody = z.object({ url: z.string().min(3).max(300) });
-const adoptBody = z.object({ provider: z.string().max(30), token: z.string().max(60), domain: z.string().min(3).max(120) });
+const adoptBody = z.object({ provider: z.string().max(30), token: z.string().max(60), domain: z.string().min(3).max(120), invite: z.string().max(200).optional() });
 
 async function claimGuard<T>(fn: () => Promise<T> | T): Promise<T> {
   try { return await fn(); } catch (e) {
@@ -43,6 +44,19 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
   r.get('/public/jobs', (c) => {
     if (!rateLimit(`pubjobs:${clientIp(c)}`, 120, 60_000)) throw new HttpError(429, 'slow down a little');
     return c.json(repo.publicJobs(db, Number(c.req.query('page') ?? 1), c.req.query('q') ?? ''));
+  });
+
+  r.get('/public/jobs/:id', (c) => {
+    if (!rateLimit(`pubjobs:${clientIp(c)}`, 120, 60_000)) throw new HttpError(429, 'slow down a little');
+    const job = repo.publicJob(db, c.req.param('id'));
+    if (!job) throw new HttpError(404, 'that role is not open any more');
+    return c.json({ job });
+  });
+
+  // Same guest-safe set as /public/jobs, grouped by employer: name, open role count, and whether the company claimed them.
+  r.get('/public/companies', (c) => {
+    if (!rateLimit(`pubjobs:${clientIp(c)}`, 120, 60_000)) throw new HttpError(429, 'slow down a little');
+    return c.json(repo.publicCompanies(db, c.req.query('q') ?? ''));
   });
 
   r.get('/jobs/:id/liveness', requireUser(db), async (c) => {
@@ -82,6 +96,7 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
     rememberAdoption(db, user.id, `${b.provider}:${b.token}`);
     const row = db.get<BoardRow>('SELECT * FROM boards WHERE id = ?', `${b.provider}:${b.token}`)!;
     const scan = await scanBoard(db, row, supplyDeps.polite);
+    if (b.invite && readInvite(db, b.invite)?.boardIds.includes(row.id)) burnInvite(db, b.invite); // the invite did its job
     return c.json({ company, board: { id: row.id, provider: b.provider, token: b.token }, scan });
   });
 

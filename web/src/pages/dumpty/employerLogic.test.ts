@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OutboxEmail } from '../../../../shared/types';
-import { checkHttpsUrl, consentState, friendlyMoveError, introContactFor, joinLocations, loadCompanies, locationChips, orderCriteria, saveCompany } from './employerLogic';
-
-const mail = (subject: string, body: string, kind: OutboxEmail['kind'] = 'intro'): OutboxEmail => ({ id: subject, to: 'a@b.c', subject, body, kind, createdAt: '' });
+import { COMPANIES_KEY, briefLocations, checkHttpsUrl, claimMissText, consentState, detectedRoles, friendlyMoveError, loadCompanies, locationChips, orderCriteria, splitBoardId } from './employerLogic';
 
 describe('consentState', () => {
   it('maps pipeline stages to the candidate consent state', () => {
@@ -37,8 +34,10 @@ describe('locations', () => {
     expect(locationChips('London, london; Leeds')).toEqual(['London', 'Leeds']);
     expect(locationChips('')).toEqual([]);
   });
-  it('joins back the way the server reads it', () => {
-    expect(joinLocations(['Leeds', 'Manchester'])).toBe('Leeds or Manchester');
+  it('prefers the saved list and falls back to the single string', () => {
+    expect(briefLocations({ location: 'Leeds or Manchester', locations: ['Leeds', 'Manchester', 'York'] })).toEqual(['Leeds', 'Manchester', 'York']);
+    expect(briefLocations({ location: 'Leeds or Manchester' })).toEqual(['Leeds', 'Manchester']);
+    expect(briefLocations({ location: '', locations: [] })).toEqual([]);
   });
 });
 
@@ -49,15 +48,23 @@ describe('orderCriteria', () => {
   });
 });
 
-describe('introContactFor', () => {
-  const emails = [mail('Introduction: Dev Mbeki <> Thistlefold', 'Dumpty here.\n\nSkills: React, TypeScript\nContact: dev@example.com\n\nFrom here it is yours.')];
-  it('reads contact and skills for the named candidate', () => {
-    expect(introContactFor(emails, 'Dev Mbeki')).toEqual({ contact: 'dev@example.com', skills: 'React, TypeScript' });
+describe('bring your roles', () => {
+  it('shows the server note for a failed claim check, or the plain miss text', () => {
+    expect(claimMissText('a.com', 'We could not reach DNS, try again')).toBe('We could not reach DNS, try again');
+    expect(claimMissText('a.com', '  ')).toMatch(/found neither/);
+    expect(claimMissText('a.com')).toMatch(/a\.com/);
   });
-  it('returns null when there is no matching intro or the name is hidden', () => {
-    expect(introContactFor(emails, 'Someone Else')).toBeNull();
-    expect(introContactFor(emails, 'Candidate D.M.')).toBeNull();
-    expect(introContactFor(emails, '')).toBeNull();
+  it('reads role locations from the board preview, falling back to bare titles', () => {
+    expect(detectedRoles({ titles: ['A', 'B'], roles: [{ title: 'A', location: ' Leeds ' }, { title: 'B', location: null }] })).toEqual([{ title: 'A', location: 'Leeds' }, { title: 'B', location: '' }]);
+    expect(detectedRoles({ titles: ['A'] })).toEqual([{ title: 'A', location: '' }]);
+    expect(detectedRoles({ titles: ['A'], roles: [] })).toEqual([{ title: 'A', location: '' }]);
+  });
+  it('splits a board id into provider and token', () => {
+    expect(splitBoardId('greenhouse:acme')).toEqual({ provider: 'greenhouse', token: 'acme' });
+    expect(splitBoardId('lever:a:b')).toEqual({ provider: 'lever', token: 'a:b' });
+    expect(splitBoardId('nocolon')).toBeNull();
+    expect(splitBoardId(':x')).toBeNull();
+    expect(splitBoardId('x:')).toBeNull();
   });
 });
 
@@ -72,16 +79,13 @@ describe('friendlyMoveError', () => {
 });
 
 describe('remembered companies', () => {
-  const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
-  it('keeps the newest first, one row per company, per user', () => {
-    const s = mem();
-    saveCompany('u1', s, { id: 'a', name: 'A', domain: 'a.com' });
-    saveCompany('u1', s, { id: 'b', name: 'B', domain: 'b.com' });
-    saveCompany('u1', s, { id: 'a', name: 'A2', domain: 'a.com' });
+  it('reads what an older version stored, per user, dropping broken rows', () => {
+    const stored = JSON.stringify([{ id: 'a', name: 'A', domain: 'a.com' }, { id: 7 }, null, { id: 'b', name: 'B', domain: 'b.com' }]);
+    const s = { getItem: (k: string) => (k === COMPANIES_KEY('u1') ? stored : null) };
     expect(loadCompanies('u1', s).map((c) => c.id)).toEqual(['a', 'b']);
     expect(loadCompanies('u2', s)).toEqual([]);
   });
   it('survives corrupt storage', () => {
-    expect(loadCompanies('u', { getItem: () => '{oops', setItem: () => undefined })).toEqual([]);
+    expect(loadCompanies('u', { getItem: () => '{oops' })).toEqual([]);
   });
 });

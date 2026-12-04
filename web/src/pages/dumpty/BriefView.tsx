@@ -5,7 +5,7 @@ import { employerApi } from '../../api.employer';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelMeter } from '../../pixel/ui/PixelMeter';
 import { PixelTag } from '../../pixel/ui/PixelTag';
-import { joinLocations, locationChips, orderCriteria } from './employerLogic';
+import { briefLocations, orderCriteria } from './employerLogic';
 
 const money = (n: number | null, c: string): string => (n == null ? '' : new Intl.NumberFormat('en', { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(n));
 const MAX_CRITERIA = 12;
@@ -27,13 +27,13 @@ function Chip({ c, onPatch, onRemove }: { c: Criterion; onPatch(p: Partial<Crite
 }
 
 function Locations({ roleId, brief, onSaved }: { roleId: string; brief: HiringBrief; onSaved(b: HiringBrief, v: number): void }) {
-  const chips = locationChips(brief.location);
+  const chips = briefLocations(brief);
   const [draft, setDraft] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async (next: string[]) => {
     setBusy(true); setErr('');
-    try { const r = await employerApi.setBrief(roleId, { location: joinLocations(next) }); onSaved(r.brief, r.version); setDraft(''); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try { const r = await employerApi.setBrief(roleId, { locations: next }); onSaved(r.brief, r.version); setDraft(''); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const add = () => {
     const v = draft.trim();
@@ -54,7 +54,7 @@ function Locations({ roleId, brief, onSaved }: { roleId: string; brief: HiringBr
         <li><PixelTag tone="neutral">{brief.remote}</PixelTag></li>
       </ul>
       <div className="row">
-        <input className="px-input-inline emp-grow" aria-label="Add a location" placeholder="Add a place, e.g. Manchester" value={draft} maxLength={40} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+        <input className="px-input-inline emp-grow" aria-label="Add a location" placeholder="Add a place, e.g. Manchester" value={draft} maxLength={80} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
         <PixelButton size="sm" variant="secondary" disabled={busy || !draft.trim()} onClick={add}>Add place</PixelButton>
       </div>
       {chips.length > 1 && <p className="small muted">A candidate in any of these places counts as a match.</p>}

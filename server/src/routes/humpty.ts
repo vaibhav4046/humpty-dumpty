@@ -46,7 +46,12 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     return sse(c, humptyTurn({ db }, c.get('user'), text));
   });
 
-  r.get('/profile', (c) => c.json(repo.getOrCreateCandidate(db, c.get('user'))));
+  // `missing` uses the same field names and skip list as PATCH /profile, so the UI never has to guess what is still empty.
+  r.get('/profile', (c) => {
+    const u = c.get('user');
+    const cand = repo.getOrCreateCandidate(db, u);
+    return c.json({ ...cand, missing: missingFields(cand.profile, repo.getSkipped<ProfileField>(db, `humpty_skip:${u.id}`)) });
+  });
 
   r.put('/profile', async (c) => {
     const edit = await body(c, profileEdit);

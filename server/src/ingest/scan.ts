@@ -8,6 +8,7 @@ import { boardSource } from './ats.ts';
 import { dueBoards, loadBoardsFile, loadBoardsUrl, neverChecked, recordBoardGone, recordBoardOk, recordBoardSoftFail, registerBoard } from './boards.ts';
 import type { BoardRow } from './boards.ts';
 import { realHttp, sharedPolite } from './http.ts';
+import { getInstanceSettings } from '../settings.ts';
 import { readSource } from './read.ts';
 import type { Reader } from './read.ts';
 import type { HttpFn, Polite } from './http.ts';
@@ -109,10 +110,14 @@ export async function scanLiveJobs(db: Db, deps: ScanDeps = {}): Promise<ScanRes
     const at = Number(db.kvGet('boards:url:at') ?? 0);
     if (now() - at > REMOTE_LIST_EVERY_MS) { db.kvSet('boards:url:at', String(now())); await loadBoardsUrl(db, config.boardsUrl, deps.http ?? realHttp); }
   }
+  // Operator settings are read on every scan, so switching a source off or changing the cadence needs no restart.
+  const { enabledSources, scanEveryHours } = getInstanceSettings(db);
   const results: ScanResult[] = [];
-  for (const f of FEEDS) results.push(await scanFeed(db, f, polite, now()));
-  const dueMs = Math.max(HOUR, config.jobScanEveryHours * HOUR * 0.8);
-  results.push(...await scanBoards(db, dueBoards(db, deps.limit ?? config.scanBatch, now(), dueMs), polite));
+  for (const f of FEEDS) if (enabledSources.includes(f.name)) results.push(await scanFeed(db, f, polite, now()));
+  if (enabledSources.includes('boards')) {
+    const dueMs = Math.max(HOUR, scanEveryHours * HOUR * 0.8);
+    results.push(...await scanBoards(db, dueBoards(db, deps.limit ?? config.scanBatch, now(), dueMs), polite));
+  }
   dedupeJobs(db);
   return results;
 }
@@ -123,19 +128,32 @@ const summary = (r: ScanResult[]): string => {
   return `${live.length} sources, +${live.reduce((a, x) => a + x.added, 0)} new, -${live.reduce((a, x) => a + x.removed, 0)} closed${errs ? `, ${errs} errors` : ''}`;
 };
 
+/** Is a regular scan cycle due? Reads the operator settings on every call: a new cadence or source list applies on the next tick. */
+export function cycleDue(db: Db, lastAt: number, now: number): boolean {
+  const s = getInstanceSettings(db);
+  return s.enabledSources.length > 0 && s.scanEveryHours > 0 && now - lastAt >= s.scanEveryHours * HOUR;
+}
+
+const TICK_MS = 60_000;
+
 /**
  * Background scanner for index.ts. The first batch (HD_SCAN_FIRST_BATCH boards plus the feeds) starts immediately without
- * blocking startup; boards that were never checked keep being drained every 10 minutes; then a normal cycle every HD_JOBSCAN_HOURS.
+ * blocking startup; boards that were never checked keep being drained every 10 minutes; then a normal cycle every
+ * `scanEveryHours`, checked once a minute against the stored operator settings (so the admin screen applies without a restart).
  */
 export function startJobScanner(db: Db, log: (m: string) => void): NodeJS.Timeout[] {
   let running = false;
+  let last = Date.now();
+  const anySource = (): boolean => getInstanceSettings(db).enabledSources.length > 0;
   const run = (limit: number): void => {
-    if (running) return;
+    if (running || !anySource()) return;
     running = true;
+    last = Date.now();
     scanLiveJobs(db, { limit }).then((r) => log(`job scan: ${summary(r)}`)).catch((e) => log(`job scan failed: ${String(e)}`)).finally(() => { running = false; });
   };
   run(config.scanFirstBatch);
-  const timers = [setInterval(() => { if (neverChecked(db) > 0) run(config.scanBatch); }, 10 * 60_000)];
-  if (config.jobScanEveryHours > 0) timers.push(setInterval(() => run(config.scanBatch), config.jobScanEveryHours * HOUR));
-  return timers;
+  return [
+    setInterval(() => { if (getInstanceSettings(db).enabledSources.includes('boards') && neverChecked(db) > 0) run(config.scanBatch); }, 10 * 60_000),
+    setInterval(() => { if (cycleDue(db, last, Date.now())) run(config.scanBatch); }, TICK_MS),
+  ];
 }

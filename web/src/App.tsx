@@ -9,6 +9,7 @@ import { OutboxPage } from './pages/OutboxPage';
 import { DocsPage } from './pages/DocsPage';
 import { NotFound } from './pages/NotFound';
 import { AccountPage, ForgotPage, ResetPage, VerifyPage } from './pages/AccountPages';
+import { JobPage, JobsPage, JoinPage } from './pages/public/PublicPages';
 
 function Guard({ role }: { role?: 'candidate' | 'company' }) {
   const { user, loading } = useAuth();
@@ -30,6 +31,9 @@ export function App() {
         <Route path="forgot" element={<ForgotPage />} />
         <Route path="reset" element={<ResetPage />} />
         <Route path="verify" element={<VerifyPage />} />
+        <Route path="jobs" element={<JobsPage />} />
+        <Route path="jobs/:id" element={<JobPage />} />
+        <Route path="join" element={<JoinPage />} />
         <Route element={<Guard role="candidate" />}>
           <Route path="humpty/*" element={<HumptyApp />} />
         </Route>
