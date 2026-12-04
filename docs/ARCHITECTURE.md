@@ -67,5 +67,5 @@ export class TurnDetector { /* pure, unit-tested end-of-turn logic */ }
 1. **Humpty interview** → `POST /api/chat/humpty` (SSE) → profile extracted incrementally → `/api/matches` (jobs ranked, "93% · reasons · gaps") → intro opt-in.
 2. **Dumpty brief** → `POST /api/chat/dumpty` with `roleId` → HiringBrief (versioned, restorable) → `/api/roles/:id/candidates` (fit labels Excellent/Strong/Good/Partial, criteria scores) → save/pass (feeds ranking weights) → Request intro → Dumpty messages candidate's Humpty → candidate pitch (never the brief) → yes/no → intro email in Outbox. No contact info shared unless both opt in.
 3. **Daily scheduler**: each active role & candidate gets a digest in the outbox.
-4. **Integrations**: outbound webhooks on pipeline events, inbound `POST /api/ats/candidates`, optional Slack incoming-webhook.
+4. **Integrations**: outbound webhooks on pipeline events and an optional Slack incoming-webhook. There is no inbound ATS write endpoint: ATS data flows in only by reading public job boards.
 5. **Fairness**: blind mode hides names; matching never uses name/age/gender; bias audit endpoint.

@@ -1,6 +1,7 @@
 import type { CandidateProfile, Job, RemotePref, Seniority } from '../../shared/types.ts';
 import type { Db } from './db.ts';
 import { nowIso } from './db.ts';
+import { demoMode } from './config.ts';
 import { hash32 } from './text.ts';
 
 // All companies and people below are FICTIONAL demo data (nursery-rhyme themed). Nothing here is real.
@@ -78,7 +79,11 @@ export function seedJobs(): Job[] {
 }
 
 const FIRST = ['Amara', 'Bilal', 'Chidi', 'Dara', 'Elif', 'Farah', 'Gus', 'Hana', 'Ibrahim', 'Jun', 'Kofi', 'Lena', 'Mateo', 'Noor', 'Omar', 'Priya', 'Quinn', 'Rosa', 'Sven', 'Tariq', 'Uma', 'Vik', 'Wren', 'Xin', 'Yara', 'Zane', 'Anya', 'Ben', 'Cleo', 'Dev', 'Esme', 'Finn', 'Gita', 'Hugo', 'Isla', 'Jonas', 'Kira', 'Luca', 'Mei', 'Nico'];
-const LAST = ['Okafor', 'Haddad', 'Lindqvist', 'Patel', 'Nakamura', 'Reyes', 'Brennan', 'Osei', 'Kowalski', 'Sharma', 'Moreau', 'Alvarez', 'Chen', 'Fischer', 'Ndlovu', 'Rossi', 'Tanaka', 'Walsh', 'Yilmaz', 'Zhou', 'Hartley', 'Mbeki', 'Costa', 'Novak'];
+// 96 distinct surnames (one per demo candidate) so no two fictional people share a full name or a surname.
+const LAST = ['Okafor', 'Haddad', 'Lindqvist', 'Patel', 'Nakamura', 'Reyes', 'Brennan', 'Osei', 'Kowalski', 'Sharma', 'Moreau', 'Alvarez', 'Chen', 'Fischer', 'Ndlovu', 'Rossi', 'Tanaka', 'Walsh', 'Yilmaz', 'Zhou', 'Hartley', 'Mbeki', 'Costa', 'Novak',
+  'Abara', 'Bergstrom', 'Castellano', 'Dumont', 'Eriksen', 'Fontaine', 'Gallagher', 'Hosseini', 'Iyer', 'Jovanovic', 'Karimi', 'Lombardi', 'Mwangi', 'Nilsson', 'Oyelaran', 'Petrov', 'Quesada', 'Rahman', 'Sandoval', 'Thorsen', 'Underhill', 'Vasquez', 'Whitfield', 'Xavier',
+  'Yamamoto', 'Zielinski', 'Adeyemi', 'Baptiste', 'Cavalcanti', 'Dlamini', 'Echeverria', 'Farouk', 'Grabowski', 'Hakimi', 'Ivanova', 'Jansen', 'Khoury', 'Laurent', 'Mahlangu', 'Nwosu', 'Ortega', 'Pellegrini', 'Qureshi', 'Rasmussen', 'Salazar', 'Takahashi', 'Ulloa', 'Verhoeven',
+  'Wojcik', 'Yadav', 'Zamora', 'Ashworth', 'Bianchi', 'Carvalho', 'Dragomir', 'Eze', 'Fitzgerald', 'Gunnarsson', 'Hamidi', 'Ismail', 'Johansson', 'Kamau', 'Lefebvre', 'Mazur', 'Nikolaidis', 'Ostrowski', 'Pretorius', 'Quintero', 'Rinaldi', 'Svensson', 'Tran', 'Valdez'];
 const CITIES: Array<[string, RemotePref[]]> = [['London', ['hybrid', 'remote', 'any']], ['Manchester', ['hybrid', 'remote']], ['Berlin', ['hybrid', 'remote']], ['Amsterdam', ['hybrid', 'any']], ['New York', ['hybrid', 'onsite']], ['San Francisco', ['hybrid', 'onsite']], ['Dublin', ['hybrid', 'remote']], ['Edinburgh', ['hybrid', 'remote']], ['Barcelona', ['hybrid', 'remote']], ['Bristol', ['hybrid']]];
 const COMPANIES = ['Pied Piper Pay', 'Tom Thumb Tech', 'Jack Horner Analytics', 'Lavender Labs', 'Baa Baa Black Sheep Co', 'Miss Muffet Security', 'Old Mother Hubbard Data', 'Bo Peep Mobile', 'Georgie Porgie Growth', 'Little Boy Blue Cloud'];
 
@@ -125,8 +130,8 @@ export function seedCandidates(count = 96): SeedCandidate[] {
     const sen = SENIOR_BY_IDX[(h >>> 3) % SENIOR_BY_IDX.length];
     const [city, remotes] = CITIES[(h >>> 5) % CITIES.length];
     const remotePref = remotes[(h >>> 9) % remotes.length];
-    const first = FIRST[(h >>> 11) % FIRST.length];
-    const last = LAST[(h >>> 15) % LAST.length];
+    const first = FIRST[(i * 7 + (h >>> 11)) % FIRST.length];
+    const last = LAST[i % LAST.length];
     const years = Math.max(0, YEARS[sen] + ((h >>> 19) % 4) - 1);
     const company = COMPANIES[(h >>> 21) % COMPANIES.length];
     const extraN = (h >>> 24) % (arch.extra.length + 1);
@@ -163,11 +168,12 @@ export function seedCandidates(count = 96): SeedCandidate[] {
   return out;
 }
 
-/** idempotent */
+/** idempotent. With demo data off (HD_DEMO_DATA) nothing fictional is added; rows from earlier runs stay but are hidden by the repo layer. */
 export function seedDatabase(db: Db): { jobs: number; candidates: number } {
   const now = nowIso();
   let jobs = 0;
   let candidates = 0;
+  if (!demoMode()) return { jobs, candidates };
   db.tx(() => {
     for (const j of seedJobs()) {
       if (db.get('SELECT 1 FROM jobs WHERE id = ?', j.id)) continue;
@@ -175,7 +181,10 @@ export function seedDatabase(db: Db): { jobs: number; candidates: number } {
       jobs++;
     }
     for (const c of seedCandidates()) {
-      if (db.get('SELECT 1 FROM candidates WHERE id = ?', c.id)) continue;
+      if (db.get('SELECT 1 FROM candidates WHERE id = ?', c.id)) {
+        db.run("UPDATE candidates SET name = ? WHERE id = ? AND source = 'seed' AND name <> ?", c.name, c.id, c.name);
+        continue;
+      }
       db.run(
         'INSERT INTO candidates (id, user_id, name, email, source, network_opt_in, profile, updated_at) VALUES (?, NULL, ?, ?, ?, 1, ?, ?)',
         c.id, c.name, null, 'seed', JSON.stringify(c.profile), now,

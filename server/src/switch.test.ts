@@ -13,7 +13,7 @@ import type { AuthEnv } from './auth.ts';
 import { backupDb } from './backup.ts';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
-import { boardSource, fromAshby, fromGreenhouse, fromJobicy, fromLever, prune } from './ingest.ts';
+import { boardSource, fromAshby, fromGreenhouse, fromJobicy, fromLever, closeMissing } from './ingest.ts';
 import { MAX_ATTEMPTS, buildMessage, deliverPending, isDeliverable, parseSmtpUrl, sendSmtp } from './mailer.ts';
 import { emptyProfile } from './brain/profile.ts';
 import * as repo from './repo.ts';
@@ -346,15 +346,17 @@ test('feed mappers: Greenhouse (escaped HTML), Lever, Ashby (structured pay), Jo
   assert.match(boardSource('lever:acme-co')?.url ?? '', /^https:\/\/api\.lever\.co\/v0\/postings\/acme-co\?mode=json$/);
 });
 
-test('prune removes postings that left the feed, keeps tracked ones, and never wipes on an empty fetch', () => {
+test('closeMissing closes postings that left the feed after two misses, keeps them readable, and never closes on an empty fetch', () => {
   const db = openDb(':memory:');
   const mk = (id: string) => ({ id, company: 'Acme', title: id, description: 'd', skills: ['Python'], seniority: 'mid' as const, location: '', remote: 'remote' as const, salaryMin: null, salaryMax: null, currency: 'USD', source: 'lever:acme', url: '', postedAt: new Date().toISOString() });
   for (const id of ['a', 'b', 'c']) repo.upsertJob(db, mk(id));
   db.run("INSERT INTO tracker (id, user_id, job_id, status, updated_at) VALUES ('t', 'u', 'c', 'applied', 'x')");
-  assert.equal(prune(db, 'lever:acme', []), 0);
+  assert.equal(closeMissing(db, 'lever:acme', []), 0, 'an empty or failed fetch closes nothing');
   assert.equal(repo.allJobs(db).length, 3);
-  assert.equal(prune(db, 'lever:acme', ['a']), 1);
-  assert.deepEqual(repo.allJobs(db).map((j) => j.id).sort(), ['a', 'c']);
+  assert.equal(closeMissing(db, 'lever:acme', ['a']), 0, 'one miss is not enough');
+  assert.equal(closeMissing(db, 'lever:acme', ['a']), 2, 'second miss closes b and c');
+  assert.deepEqual(repo.allJobs(db).map((j) => j.id), ['a']);
+  assert.equal(repo.getJob(db, 'c')?.status, 'closed', 'a tracked job stays readable, marked closed');
 });
 
 test('backup writes a readable copy and keeps only the newest few', () => {
