@@ -25,7 +25,8 @@ For better conversation, run [Ollama](https://ollama.com) with a small model (de
 | `HD_LLM` | `ollama` | `ollama`, `openai` or `off` |
 | `HD_LLM_URL` / `HD_LLM_MODEL` / `HD_LLM_KEY` | `http://localhost:11434` / `qwen3.5:4b` / none | model server |
 | `HD_EMBED_MODEL` | `all-minilm` | Ollama embedding model (falls back to TF-IDF if absent) |
-| `HD_LIVE_JOBS` | off | pull public Remotive / Arbeitnow job feeds |
+| `HD_LIVE_JOBS` | on | pull public Remotive / Arbeitnow job feeds at start and every `HD_JOBSCAN_HOURS` (24); set `off` to stay offline |
+| `HD_HOST` | 127.0.0.1 | bind address; use `0.0.0.0` behind a reverse proxy or in a container |
 | `HD_DATA_DIR` | `./data` | SQLite location |
 
 ## What you get
@@ -71,7 +72,7 @@ Inspected: the public marketing pages and docs, public JS chunks of the marketin
 
 ## Honest limits
 
-- Seed jobs and candidates are **synthetic**. Live jobs come from public feeds only when `HD_LIVE_JOBS` is on. One real fetch on 2 Dec 2026 ingested 15 Remotive and 57 Arbeitnow postings; the feeds can change or rate-limit at any time.
+- Seed jobs and candidates are **synthetic**. Live jobs come from public feeds by default (`HD_LIVE_JOBS=off` to disable). One real fetch on 2 Dec 2026 ingested 15 Remotive and 57 Arbeitnow postings; the feeds can change or rate-limit at any time.
 - Turn detection is **heuristic**, not a trained model.
 - Without an LLM the interviewer is rules-based: fine on structured answers, weak on nuance. With a 4B model, replies are fluent but occasionally odd.
 - Embeddings need `ollama pull all-minilm`; otherwise semantic scoring uses TF-IDF.

@@ -17,12 +17,16 @@ log(`llm: ${llm.provider}/${llm.model} ${llm.available ? 'ready' : `offline brai
 
 if (llm.available) void warmUp().then(() => log('llm: model warm'));
 const app = createApp(db);
-const server = serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, (info) => log(`listening on http://localhost:${info.port}`));
+const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => log(`listening on http://localhost:${info.port}`));
 
 const timers: NodeJS.Timeout[] = [];
 timers.push(setInterval(() => void processDueIntros(db).catch((e) => log(`intro tick failed: ${String(e)}`)), 2000));
 timers.push(setInterval(() => void probeLlm().then((st) => (st.available ? warmUp() : undefined)), 60_000));
 if (config.digestEveryHours > 0) timers.push(setInterval(() => void runAllDigests(db).catch((e) => log(`digest failed: ${String(e)}`)), config.digestEveryHours * 3600_000));
+if (config.liveJobSources) {
+  // First scan now, so a fresh install shows real jobs immediately instead of after a day of synthetic ones.
+  void scanLiveJobs(db).then((r) => log(`job scan: ${r.map((x) => `${x.source} +${x.added}${x.error ? ` (${x.error})` : ''}`).join(', ')}`)).catch((e) => log(`job scan failed: ${String(e)}`));
+}
 if (config.liveJobSources && config.jobScanEveryHours > 0) {
   timers.push(setInterval(() => void scanLiveJobs(db).catch((e) => log(`job scan failed: ${String(e)}`)), config.jobScanEveryHours * 3600_000));
 }

@@ -13,6 +13,7 @@ function env(name: string, fallback: string): string {
 export const config = {
   port: Number(env('PORT', '8787')),
   root,
+  host: env('HD_HOST', '127.0.0.1'),
   dataDir: env('HD_DATA_DIR', resolve(root, 'data')),
   webDist: resolve(root, 'web', 'dist'),
   /** 'ollama' (native /api/chat, think:false) | 'openai' (any OpenAI-compatible server) | 'off' (offline brain only) */
