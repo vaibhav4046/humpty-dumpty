@@ -1,6 +1,8 @@
 # Humpty & Dumpty: one container serves the API and the built web app on :8787.
 # NOTE: written without Docker available on the author's machine. Build it once and check /api/health before relying on it.
 FROM node:24-slim AS build
+# onnxruntime-node (via kokoro-js) otherwise tries to download CUDA binaries that 404 on Linux
+ENV ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
