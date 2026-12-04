@@ -6,7 +6,7 @@ The code is ready for these. Each one needs an account or a secret, so a person 
 
 1. Sign in at render.com with GitHub and allow access to the `humpty-dumpty` repository.
 2. New > Blueprint > pick the repository. Render reads `render.yaml`.
-3. The blueprint uses the paid "starter" plan with a 1 GB disk, because the database is one SQLite file and the free plan wipes it on every restart. See the comments at the top of `render.yaml` for the free route (it needs `HD_BACKUP_URL`).
+3. The blueprint uses the free plan. It has no disk, so the database is wiped on every restart and the site sleeps when idle: fine for a demo. For real users, switch to the paid "starter" plan with a disk (see the comments at the top of `render.yaml`; Render then asks for a card), or set `HD_BACKUP_URL`.
 4. Render asks for the values marked `sync: false`. Leave any you do not have blank.
 5. After the first deploy, copy the site address into `HD_PUBLIC_URL` and redeploy.
 6. Set `HD_ADMIN_EMAIL` to your own email before anyone signs up. Otherwise the first account created becomes the admin.

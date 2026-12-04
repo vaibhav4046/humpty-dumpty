@@ -2,24 +2,21 @@
 # NEVER DEPLOYED by the author: written from Render's documented Blueprint fields and unverified. Validate it in the
 # Render dashboard (New > Blueprint) before relying on it, and check the build log.
 #
-# SQLite needs a persistent disk, and Render's FREE web service has none: on free the database is wiped on every
-# deploy, restart and spin-down. So this Blueprint uses a paid instance ("starter") with a 1 GB disk.
+# This Blueprint uses Render's FREE web service, which has no persistent disk: the SQLite database is wiped on every
+# deploy, restart and spin-down, and the service sleeps after about 15 minutes idle. Good for a demo, not for real users.
+# To limit the loss, set HD_BACKUP_URL + HD_BACKUP_TOKEN (docs/DEPLOY.md, "Backups and restore on ephemeral hosts"): the server then
+# restores the last off-host copy on boot. Free services also block outbound SMTP ports (25/465/587): use HD_MAIL_HTTP_URL for email.
 #
-# Want free anyway? Remove the `disk:` block, set `plan: free`, and set HD_BACKUP_URL + HD_BACKUP_TOKEN (see docs/DEPLOY.md,
-# "Backups and restore on ephemeral hosts"). The server then restores the last off-host copy on every boot. That limits the loss to
-# changes since the last backup (HD_BACKUP_HOURS), it does not remove it. Free services also sleep after about 15 minutes idle and block
-# outbound SMTP ports (25/465/587): use HD_MAIL_HTTP_URL for email.
+# To keep data: set `plan: starter` and add under the service
+#   disk: { name: hd-data, mountPath: /data, sizeGB: 1 }
+# Render then asks for a payment card.
 services:
   - type: web
     name: humpty-dumpty
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: starter
+    plan: free
     healthCheckPath: /api/health
-    disk:
-      name: hd-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: PORT
         value: "8787"
