@@ -6,18 +6,19 @@ import { z } from 'zod';
 import type { Role } from '../../shared/types.ts';
 import { clientIp, createUser, endSession, findUserByLogin, isHttps, rateLimit, requireJson, requireUser, startSession, userFromRequest } from './auth.ts';
 import type { AuthEnv } from './auth.ts';
-import { config } from './config.ts';
+import { config, demoMode } from './config.ts';
 import type { Db } from './db.ts';
-import { embedAvailable } from './embed.ts';
+import { embedStatus } from './embed.ts';
 import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
-import { mailEnabled } from './mailer.ts';
+import { EMAIL_NOT_CONFIGURED, mailEnabled, mailMode } from './mailer.ts';
 import * as repo from './repo.ts';
 import { accountRoutes, sendVerification } from './routes/account.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
 import { exploreRoutes } from './routes/explore.ts';
 import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
+import { supplyRoutes } from './routes/supply.ts';
 import { HttpError, body } from './routes/util.ts';
 import { runAllDigests } from './services.ts';
 
@@ -54,8 +55,10 @@ export function createApp(db: Db): Hono<AuthEnv> {
     c.json({
       ok: true,
       llm: getLlmStatus(),
-      embeddings: { model: config.embedModel, available: embedAvailable() },
-      mail: { delivery: mailEnabled() ? 'smtp' : 'local-outbox' },
+      embeddings: embedStatus(),
+      mail: { delivery: mailMode() === 'none' ? 'local-outbox' : mailMode(), emailConfigured: mailEnabled(), ...(mailEnabled() ? {} : { notice: EMAIL_NOT_CONFIGURED }) },
+      emailConfigured: mailEnabled(),
+      demoMode: demoMode(),
       jobs: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')?.n ?? 0,
       candidates: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM candidates')?.n ?? 0,
     }),
@@ -93,6 +96,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api/humpty', exploreRoutes(db));
   app.route('/api/dumpty', dumptyRoutes(db));
   app.route('/api/dumpty', hiringRoutes(db));
+  app.route('/api', supplyRoutes(db));
 
   app.get('/api/outbox', requireUser(db), (c) => c.json({ emails: repo.outboxFor(db, c.get('user').id) }));
 

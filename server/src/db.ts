@@ -82,6 +82,31 @@ export class Db {
     add('outbox', 'last_error', "TEXT NOT NULL DEFAULT ''");
     add('users', 'verified_at', 'TEXT');
     add('roles', 'listed', 'INTEGER NOT NULL DEFAULT 0');
+    // job supply: provenance, liveness, dedupe (see ingest/) and the board / company / claim registries
+    add('jobs', 'first_seen_at', 'TEXT');
+    add('jobs', 'last_seen_at', 'TEXT');
+    add('jobs', 'status', "TEXT NOT NULL DEFAULT 'open'");
+    add('jobs', 'miss_count', 'INTEGER NOT NULL DEFAULT 0');
+    add('jobs', 'closed_at', 'TEXT');
+    add('jobs', 'dedupe_key', 'TEXT');
+    add('jobs', 'dup_of', 'TEXT');
+    add('jobs', 'links', "TEXT NOT NULL DEFAULT '[]'");
+    add('jobs', 'claimed_by', 'TEXT');
+    this.raw.exec(`
+CREATE TABLE IF NOT EXISTS boards (
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, token TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', domain TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending', job_count INTEGER NOT NULL DEFAULT 0, last_ok_at TEXT, last_checked_at TEXT,
+  fail_count INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL DEFAULT 'seed', UNIQUE (provider, token)
+);
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY, domain TEXT UNIQUE NOT NULL, name TEXT NOT NULL, board_id TEXT, claimed_by TEXT, claimed_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, user_id TEXT NOT NULL, secret TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  method TEXT, created_at TEXT NOT NULL, verified_at TEXT, UNIQUE (company_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status, dup_of);
+CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs (dedupe_key);`);
   }
 
   run(sql: string, ...params: Param[]): void {

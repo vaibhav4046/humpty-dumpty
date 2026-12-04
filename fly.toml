@@ -1,0 +1,46 @@
+# Fly.io config for Humpty & Dumpty.
+# NEVER DEPLOYED by the author: written from Fly's documented fly.toml fields and unverified.
+#
+#   fly launch --no-deploy --copy-config      # keep this file; pick your own unique app name
+#   fly volumes create hd_data --size 1 --region lhr
+#   fly secrets set HD_PUBLIC_URL=https://<app>.fly.dev      # plus HD_MAIL_HTTP_TOKEN, HD_LLM_KEY, HD_BACKUP_TOKEN ... as needed
+#   fly deploy --ha=false
+#   fly scale count 1                                        # SQLite is single-writer: never run two machines
+#
+# Fly is not free: a volume costs money and the smallest machine runs about $2/month continuously (Fly's pricing page, read 2026-12-04;
+# re-check). A Fly volume lives on one host, is not replicated, and has daily snapshots only: set HD_BACKUP_URL as well.
+app = "humpty-dumpty"          # must be globally unique: change it
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8787"
+  HD_HOST = "0.0.0.0"
+  HD_DATA_DIR = "/data"
+  HD_TRUST_PROXY = "on"        # Fly terminates TLS in front of the app
+  HD_BACKUP_HOURS = "24"
+  HD_LLM = "auto"
+
+[mounts]
+  source = "hd_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"   # the app runs timers (digests, scans, mail retries): do not suspend it
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

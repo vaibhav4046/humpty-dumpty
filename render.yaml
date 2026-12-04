@@ -1,0 +1,54 @@
+# Render Blueprint for Humpty & Dumpty.
+# NEVER DEPLOYED by the author: written from Render's documented Blueprint fields and unverified. Validate it in the
+# Render dashboard (New > Blueprint) before relying on it, and check the build log.
+#
+# SQLite needs a persistent disk, and Render's FREE web service has none: on free the database is wiped on every
+# deploy, restart and spin-down. So this Blueprint uses a paid instance ("starter") with a 1 GB disk.
+#
+# Want free anyway? Remove the `disk:` block, set `plan: free`, and set HD_BACKUP_URL + HD_BACKUP_TOKEN (see docs/DEPLOY.md,
+# "Backups and restore on ephemeral hosts"). The server then restores the last off-host copy on every boot. That limits the loss to
+# changes since the last backup (HD_BACKUP_HOURS), it does not remove it. Free services also sleep after about 15 minutes idle and block
+# outbound SMTP ports (25/465/587): use HD_MAIL_HTTP_URL for email.
+services:
+  - type: web
+    name: humpty-dumpty
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: hd-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "8787"
+      - key: HD_TRUST_PROXY        # Render terminates TLS in front of the app
+        value: "on"
+      - key: HD_BACKUP_HOURS
+        value: "24"
+      - key: HD_LLM
+        value: auto
+      - key: HD_PUBLIC_URL         # e.g. https://humpty-dumpty.onrender.com (set after the first deploy)
+        sync: false
+      # Secrets and optional settings: you are prompted for `sync: false` keys; leave blank to skip.
+      - key: HD_MAIL_HTTP_URL
+        sync: false
+      - key: HD_MAIL_HTTP_TOKEN
+        sync: false
+      - key: HD_MAIL_PROVIDER      # generic | resend
+        sync: false
+      - key: HD_MAIL_FROM
+        sync: false
+      - key: HD_LLM_PRESET         # groq | openrouter | gemini | cerebras (read the privacy note in docs/DEPLOY.md first)
+        sync: false
+      - key: HD_LLM_URL
+        sync: false
+      - key: HD_LLM_MODEL
+        sync: false
+      - key: HD_LLM_KEY
+        sync: false
+      - key: HD_BACKUP_URL
+        sync: false
+      - key: HD_BACKUP_TOKEN
+        sync: false

@@ -26,7 +26,21 @@ export function parseSmtpUrl(raw: string): SmtpTarget | null {
   }
 }
 
-export const mailEnabled = (): boolean => parseSmtpUrl(config.smtpUrl) !== null;
+export const RESEND_URL = 'https://api.resend.com/emails';
+
+/**
+ * How real email leaves this server. HTTP wins when both are set: it exists for hosts that block SMTP ports
+ * (research D4: Render's free tier blocks 25/465/587). 'none' keeps everything in the in-app outbox.
+ */
+export function mailMode(): 'http' | 'smtp' | 'none' {
+  if (config.mailHttpUrl || (config.mailProvider === 'resend' && config.mailHttpToken)) return 'http';
+  return parseSmtpUrl(config.smtpUrl) !== null ? 'smtp' : 'none';
+}
+
+export const mailEnabled = (): boolean => mailMode() !== 'none';
+
+/** Shown to users when a flow (forgot password, verification) cannot actually send an email. */
+export const EMAIL_NOT_CONFIGURED = 'email is not configured on this server';
 
 /** Header values never carry CR/LF, so a name or subject cannot inject extra headers. */
 const clean = (s: string): string => s.replace(/[\r\n]+/g, ' ').trim();
@@ -158,9 +172,67 @@ export const MAX_ATTEMPTS = 5;
 
 type Sender = (target: SmtpTarget, mail: Mail) => Promise<void>;
 
-/** Delivers pending outbox rows. Failures are kept with their error and retried up to MAX_ATTEMPTS. */
-export async function deliverPending(db: Db, send: Sender = sendSmtp, target: SmtpTarget | null = parseSmtpUrl(config.smtpUrl)): Promise<{ sent: number; failed: number }> {
-  if (!target) return { sent: 0, failed: 0 };
+// ---------------- HTTP mail (for hosts that block SMTP ports) ----------------
+
+export interface HttpMailOpts { url?: string; token?: string; provider?: 'generic' | 'resend'; fetchImpl?: typeof fetch }
+
+/**
+ * Sends one mail over HTTPS.
+ *  - generic (HD_MAIL_HTTP_URL): POST application/json {"to","subject","text","from"}, `Authorization: Bearer HD_MAIL_HTTP_TOKEN` when set;
+ *    any 2xx is success. Point it at your own relay, a serverless function, or any service you adapt to this shape.
+ *  - resend (HD_MAIL_PROVIDER=resend): POST https://api.resend.com/emails with {"from","to":["..."],"subject","text"} and a Bearer API key,
+ *    following Resend's public "send email" API shape. Not exercised against the real service here (only a local fake endpoint).
+ * Plain http is refused except for loopback so a token never crosses the network in clear. Errors never contain the URL or token.
+ */
+export async function sendHttp(mail: Mail, o: HttpMailOpts = {}): Promise<void> {
+  const provider = o.provider ?? config.mailProvider;
+  const token = o.token ?? config.mailHttpToken;
+  const url = o.url || config.mailHttpUrl || (provider === 'resend' ? RESEND_URL : '');
+  if (!url) throw new Error('HD_MAIL_HTTP_URL is not set');
+  let u: URL;
+  try { u = new URL(url); } catch { throw new Error('HD_MAIL_HTTP_URL is not a valid URL'); }
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) throw new Error('HD_MAIL_HTTP_URL must be https');
+  const payload = provider === 'resend'
+    ? { from: clean(mail.from), to: [clean(mail.to)], subject: clean(mail.subject), text: mail.body }
+    : { to: clean(mail.to), subject: clean(mail.subject), text: mail.body, from: clean(mail.from) };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20_000);
+  try {
+    const res = await (o.fetchImpl ?? fetch)(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(payload),
+      signal: ctl.signal,
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+      throw new Error(`mail http ${res.status}${detail ? `: ${detail}` : ''}`);
+    }
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    const cause = (e as { cause?: { code?: string } } | null)?.cause?.code;
+    let safe = (cause ? `${m} (${cause})` : m).split(url).join('[url]');
+    if (token) safe = safe.split(token).join('[token]');
+    throw new Error(safe);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Delivers pending outbox rows. Failures are kept with their error and retried up to MAX_ATTEMPTS.
+ * With no explicit sender/target it follows `mailMode()` (HTTP provider, else SMTP from HD_SMTP_URL).
+ */
+export async function deliverPending(db: Db, send?: Sender, target?: SmtpTarget | null): Promise<{ sent: number; failed: number }> {
+  if (send === undefined && target === undefined && mailMode() === 'http') return deliverRows(db, (m) => sendHttp(m));
+  const smtp = target === undefined ? parseSmtpUrl(config.smtpUrl) : target;
+  if (!smtp) return { sent: 0, failed: 0 };
+  const sender = send ?? sendSmtp;
+  return deliverRows(db, (m) => sender(smtp, m));
+}
+
+async function deliverRows(db: Db, sendOne: (mail: Mail) => Promise<void>): Promise<{ sent: number; failed: number }> {
   const rows = db.all<{ id: string; to_addr: string; subject: string; body: string; attempts: number }>(
     "SELECT id, to_addr, subject, body, attempts FROM outbox WHERE status = 'pending' ORDER BY created_at LIMIT 20");
   let sent = 0;
@@ -168,7 +240,7 @@ export async function deliverPending(db: Db, send: Sender = sendSmtp, target: Sm
   for (const r of rows) {
     if (!isDeliverable(r.to_addr)) { db.run("UPDATE outbox SET status = 'local', last_error = 'not a deliverable address' WHERE id = ?", r.id); continue; }
     try {
-      await send(target, { from: config.mailFrom, to: r.to_addr, subject: r.subject, body: r.body });
+      await sendOne({ from: config.mailFrom, to: r.to_addr, subject: r.subject, body: r.body });
       db.run("UPDATE outbox SET status = 'sent', attempts = ?, last_error = '' WHERE id = ?", r.attempts + 1, r.id);
       sent++;
     } catch (e) {

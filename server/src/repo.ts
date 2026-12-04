@@ -1,9 +1,11 @@
 import type {
-  CandidateProfile, ChatMessage, HiringBrief, Job, OutboxEmail, PipelineEntry, PipelineStage, Role_, User,
+  CandidateProfile, ChatMessage, HiringBrief, Job, OutboxEmail, PipelineEntry, PipelineStage, PublicJob, Role_, User,
 } from '../../shared/types.ts';
 import type { CandidateRecord } from './matching.ts';
+import { demoMode } from './config.ts';
 import type { Db } from './db.ts';
 import { nowIso, parse } from './db.ts';
+import { ATS_LABEL, dedupeKey, sourceLabel, sourceRank } from './ingest/sources.ts';
 import { emptyProfile } from './brain/profile.ts';
 import { emptyBrief } from './brain/brief.ts';
 import { isDeliverable, mailEnabled } from './mailer.ts';
@@ -33,36 +35,144 @@ export function setNetworkOptIn(db: Db, userId: string, on: boolean): void {
   db.run('UPDATE candidates SET network_opt_in = ? WHERE user_id = ?', on ? 1 : 0, userId);
 }
 
-export function candidateRecords(db: Db, stages?: Map<string, PipelineStage>): CandidateRecord[] {
+/** Fictional seed candidates are only visible when demo mode is on, and carry isDemo so every shape can label them. */
+const noDemo = (): string => (demoMode() ? '' : " AND source <> 'seed'");
+
+export function candidateRecords(db: Db, stages?: Map<string, PipelineStage>): Array<CandidateRecord & { isDemo: boolean }> {
   return db
-    .all<CandRow>('SELECT * FROM candidates WHERE network_opt_in = 1')
+    .all<CandRow>(`SELECT * FROM candidates WHERE network_opt_in = 1${noDemo()}`)
     .map((r) => ({
-      id: r.id, name: r.name, source: r.source === 'seed' ? ('seed' as const) : ('network' as const),
+      id: r.id, name: r.name, source: r.source === 'seed' ? ('seed' as const) : ('network' as const), isDemo: r.source === 'seed',
       profile: parse<CandidateProfile>(r.profile), stage: stages?.get(r.id) ?? 'new',
     }));
 }
 
 export function getCandidateRecord(db: Db, id: string): (CandidateRecord & { email: string | null; userId: string | null }) | undefined {
   const r = db.get<CandRow>('SELECT * FROM candidates WHERE id = ?', id);
-  if (!r) return undefined;
+  if (!r || (r.source === 'seed' && !demoMode())) return undefined;
   return { id: r.id, name: r.name, source: r.source === 'seed' ? 'seed' : 'network', profile: parse<CandidateProfile>(r.profile), email: r.email, userId: r.user_id };
 }
 
 // ---------- jobs ----------
 
+interface JobRow {
+  id: string; source: string; data: string; created_at: string; first_seen_at: string | null; last_seen_at: string | null;
+  status: string; links: string; claimed_by: string | null; dup_of: string | null; dedupe_key: string | null; miss_count: number;
+}
+
+/** The stored job plus provenance read from the row, so every API shape carries source, link-back and first/last seen. */
+export function rowToJob(r: JobRow): Job {
+  const j = parse<Job>(r.data);
+  const links = parse<NonNullable<Job['sources']>>(r.links || '[]');
+  const label = j.sourceLabel ?? sourceLabel(r.source);
+  return {
+    ...j, sourceLabel: label, sourceUrl: j.sourceUrl ?? j.url, firstSeenAt: r.first_seen_at ?? r.created_at, lastSeenAt: r.last_seen_at ?? r.created_at,
+    payStated: !!(j.salaryMin && j.salaryMax), status: r.status === 'closed' ? 'closed' : 'open',
+    sources: links.length ? links : [{ source: r.source, label, url: j.url }], claimedBy: r.claimed_by,
+    ...(r.source === 'seed' ? { isDemo: true } : {}),
+  };
+}
+
+/** Jobs candidates may see: open, one canonical row per role, and no fictional seed jobs unless demo mode is on. */
 export function allJobs(db: Db): Job[] {
-  return db.all<{ data: string }>('SELECT data FROM jobs ORDER BY created_at DESC').map((r) => parse<Job>(r.data));
+  const seed = demoMode() ? '' : " AND source <> 'seed'";
+  return db.all<JobRow>(`SELECT * FROM jobs WHERE status = 'open' AND dup_of IS NULL${seed} ORDER BY created_at DESC`).map(rowToJob);
 }
 
+/** Any job by id, including closed ones (a candidate may be tracking it). Seed jobs are invisible when demo mode is off. */
 export function getJob(db: Db, id: string): Job | undefined {
-  const r = db.get<{ data: string }>('SELECT data FROM jobs WHERE id = ?', id);
-  return r ? parse<Job>(r.data) : undefined;
+  const r = db.get<JobRow>('SELECT * FROM jobs WHERE id = ?', id);
+  return r && (r.source !== 'seed' || demoMode()) ? rowToJob(r) : undefined;
 }
 
-export function upsertJob(db: Db, job: Job): boolean {
-  if (db.get('SELECT 1 FROM jobs WHERE id = ?', job.id)) return false;
-  db.run('INSERT INTO jobs (id, source, data, created_at) VALUES (?, ?, ?, ?)', job.id, job.source, JSON.stringify(job), nowIso());
-  return true;
+/**
+ * Insert a new posting, or refresh an existing one: changed title, pay, description and location flow in, last_seen_at moves,
+ * the miss counter resets and a posting that came back is reopened. Returns true only when the row is new.
+ */
+export function upsertJob(db: Db, job: Job, now = nowIso()): boolean {
+  const key = dedupeKey(job);
+  if (!db.get('SELECT 1 FROM jobs WHERE id = ?', job.id)) {
+    db.run('INSERT INTO jobs (id, source, data, created_at, first_seen_at, last_seen_at, status, miss_count, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)', job.id, job.source, JSON.stringify(job), now, now, now, 'open', key);
+    return true;
+  }
+  db.run("UPDATE jobs SET data = ?, last_seen_at = ?, status = 'open', miss_count = 0, closed_at = NULL, dedupe_key = ? WHERE id = ?", JSON.stringify(job), now, key, job.id);
+  return false;
+}
+
+/**
+ * Call after a SUCCESSFUL, non-truncated read of `source`, with the ids it still lists. Anything else open from that source
+ * misses once more; after `closeAfter` misses it is marked closed (hidden from feeds, still readable by trackers).
+ * An empty id list never closes anything: an empty or failed fetch must not wipe a board.
+ */
+export function closeMissing(db: Db, source: string, seenIds: string[], closeAfter = 2, now = nowIso()): number {
+  if (!seenIds.length) return 0;
+  const marks = seenIds.map(() => '?').join(',');
+  db.run(`UPDATE jobs SET miss_count = miss_count + 1 WHERE source = ? AND status = 'open' AND id NOT IN (${marks})`, source, ...seenIds);
+  const gone = db.all<{ id: string }>("SELECT id FROM jobs WHERE source = ? AND status = 'open' AND miss_count >= ?", source, closeAfter);
+  for (const g of gone) db.run("UPDATE jobs SET status = 'closed', closed_at = ? WHERE id = ?", now, g.id);
+  return gone.length;
+}
+
+/** A whole board is gone (repeated 404s): close everything it had open. */
+export function closeSource(db: Db, source: string, now = nowIso()): number {
+  const n = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM jobs WHERE source = ? AND status = 'open'", source)?.n ?? 0;
+  db.run("UPDATE jobs SET status = 'closed', closed_at = ? WHERE source = ? AND status = 'open'", now, source);
+  return n;
+}
+
+/**
+ * Collapse the same role found in several places into one canonical row (employer ATS beats direct listing beats aggregator,
+ * then the oldest sighting). The canonical row keeps every source link; the others point at it and drop out of feeds.
+ * Recomputed from scratch each call, so it is idempotent. Returns how many rows are currently hidden as duplicates.
+ */
+export function dedupeJobs(db: Db): number {
+  const rows = db.all<{ id: string; source: string; dedupe_key: string; first: string; dup_of: string | null; links: string; url: string }>(
+    "SELECT id, source, dedupe_key, COALESCE(first_seen_at, created_at) AS first, dup_of, links, json_extract(data, '$.url') AS url FROM jobs WHERE status = 'open' AND dedupe_key IS NOT NULL AND source NOT IN ('seed', 'company')");
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) groups.set(r.dedupe_key, [...(groups.get(r.dedupe_key) ?? []), r]);
+  let hidden = 0;
+  db.tx(() => {
+    db.run("UPDATE jobs SET dup_of = NULL WHERE status <> 'open' AND dup_of IS NOT NULL");
+    for (const g of groups.values()) {
+      const [canon, ...rest] = [...g].sort((a, b) => sourceRank(a.source) - sourceRank(b.source) || a.first.localeCompare(b.first) || a.id.localeCompare(b.id));
+      const links = JSON.stringify(rest.length ? [canon, ...rest].map((r) => ({ source: r.source, label: sourceLabel(r.source), url: r.url ?? '' })) : []);
+      if (canon.dup_of !== null || canon.links !== links) db.run('UPDATE jobs SET dup_of = NULL, links = ? WHERE id = ?', links, canon.id);
+      for (const d of rest) {
+        hidden++;
+        if (d.dup_of !== canon.id) db.run('UPDATE jobs SET dup_of = ?, links = ? WHERE id = ?', canon.id, '[]', d.id);
+      }
+    }
+  });
+  return hidden;
+}
+
+/** The employer's verified claim marks all of that board's roles. */
+export function markClaimed(db: Db, source: string, userId: string | null): void {
+  db.run('UPDATE jobs SET claimed_by = ? WHERE source = ?', userId, source);
+}
+
+/** Guest-safe job view: no personal data, a short excerpt instead of the full text, and always the original link. */
+export function toPublicJob(j: Job): PublicJob {
+  return {
+    id: j.id, title: j.title, company: j.company, location: j.location, remote: j.remote, seniority: j.seniority, category: j.category ?? 'other',
+    skills: j.skills, salaryMin: j.salaryMin, salaryMax: j.salaryMax, currency: j.currency, payStated: !!(j.salaryMin && j.salaryMax),
+    postedAt: j.postedAt, firstSeenAt: j.firstSeenAt ?? j.postedAt, lastSeenAt: j.lastSeenAt ?? j.postedAt,
+    source: j.source, sourceLabel: j.sourceLabel ?? sourceLabel(j.source), sourceUrl: j.sourceUrl ?? j.url, excerpt: j.description.slice(0, 240), claimed: !!j.claimedBy,
+  };
+}
+
+export const PUBLIC_PAGE_SIZE = 20;
+
+/** Open roles from employers' own ATS boards and direct employer listings only (never aggregator rows). */
+export function publicJobs(db: Db, page: number, q = ''): { jobs: PublicJob[]; total: number; page: number; pageSize: number } {
+  const own = ["source = 'company'", ...Object.keys(ATS_LABEL).map((p) => `source LIKE '${p}:%'`)].join(' OR ');
+  const text = q.trim().slice(0, 60).replace(/[\\%_]/g, (c) => `\\${c}`);
+  const where = `status = 'open' AND dup_of IS NULL AND (${own})${text ? " AND data LIKE ? ESCAPE '\\'" : ''}`;
+  const args = text ? [`%${text}%`] : [];
+  const p = Math.max(1, Math.min(10_000, Math.floor(page) || 1));
+  const total = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM jobs WHERE ${where}`, ...args)?.n ?? 0;
+  const rows = db.all<JobRow>(`SELECT * FROM jobs WHERE ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, ...args, PUBLIC_PAGE_SIZE, (p - 1) * PUBLIC_PAGE_SIZE);
+  return { jobs: rows.map(rowToJob).map(toPublicJob), total, page: p, pageSize: PUBLIC_PAGE_SIZE };
 }
 
 // ---------- roles / briefs ----------
@@ -148,8 +258,8 @@ export function setRoleListed(db: Db, roleId: string, listed: boolean): boolean 
 
 export function candidatesByIds(db: Db, ids: string[]): CandidateRecord[] {
   if (!ids.length) return [];
-  return db.all<CandRow>(`SELECT * FROM candidates WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids).map((r) => ({
-    id: r.id, name: r.name, source: r.source === 'seed' ? ('seed' as const) : ('network' as const), profile: parse<CandidateProfile>(r.profile), stage: 'new' as const,
+  return db.all<CandRow>(`SELECT * FROM candidates WHERE id IN (${ids.map(() => '?').join(',')})${noDemo()}`, ...ids).map((r) => ({
+    id: r.id, name: r.name, source: r.source === 'seed' ? ('seed' as const) : ('network' as const), isDemo: r.source === 'seed', profile: parse<CandidateProfile>(r.profile), stage: 'new' as const,
   }));
 }
 

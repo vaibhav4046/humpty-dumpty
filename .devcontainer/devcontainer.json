@@ -1,0 +1,17 @@
+{
+  "name": "Humpty & Dumpty",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" }
+  },
+  "containerEnv": {
+    "HD_LLM": "auto",
+    "ONNXRUNTIME_NODE_INSTALL_CUDA": "skip"
+  },
+  "postCreateCommand": "npm ci",
+  "forwardPorts": [5173, 8787],
+  "portsAttributes": {
+    "5173": { "label": "web (npm run dev)", "onAutoForward": "openBrowser" },
+    "8787": { "label": "api and built web app" }
+  }
+}

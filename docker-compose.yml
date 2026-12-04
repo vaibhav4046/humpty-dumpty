@@ -8,21 +8,36 @@ services:
     volumes:
       - hd-data:/data
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets HD_OLLAMA_URL=http://host.docker.internal:11434 reach Ollama on the host
     environment:
       HD_PUBLIC_URL: ${HD_PUBLIC_URL:-http://localhost:8787}
       HD_TRUST_PROXY: ${HD_TRUST_PROXY:-off}
-      # Brain: off = built-in rules-based interviewer. openai = any OpenAI-compatible server (hosted or local).
-      HD_LLM: ${HD_LLM:-off}
+      # Brain: auto = Ollama at HD_OLLAMA_URL if it answers, else the OpenAI-compatible endpoint if HD_LLM_URL / HD_LLM_PRESET is set,
+      # else the built-in rules brain. off = rules brain only. See docs/DEPLOY.md for presets and privacy notes.
+      HD_LLM: ${HD_LLM:-auto}
+      HD_OLLAMA_URL: ${HD_OLLAMA_URL:-http://host.docker.internal:11434}
+      HD_LLM_PRESET: ${HD_LLM_PRESET:-}
       HD_LLM_URL: ${HD_LLM_URL:-}
       HD_LLM_MODEL: ${HD_LLM_MODEL:-}
       HD_LLM_KEY: ${HD_LLM_KEY:-}
+      # HD_LLM_CHAT_PATH / HD_LLM_MODELS_PATH are deliberately not listed: an empty value means "skip the probe". Add them here only with a real value.
+      HD_LLM_ACK_PRIVACY: ${HD_LLM_ACK_PRIVACY:-}
       # Real email. Leave empty to keep emails in the in-app outbox.
       HD_SMTP_URL: ${HD_SMTP_URL:-}
+      # ...or email over HTTPS when the host blocks SMTP ports (generic JSON endpoint, or HD_MAIL_PROVIDER=resend).
+      HD_MAIL_HTTP_URL: ${HD_MAIL_HTTP_URL:-}
+      HD_MAIL_HTTP_TOKEN: ${HD_MAIL_HTTP_TOKEN:-}
+      HD_MAIL_PROVIDER: ${HD_MAIL_PROVIDER:-generic}
       HD_MAIL_FROM: ${HD_MAIL_FROM:-Humpty & Dumpty <no-reply@localhost>}
       # Real jobs from public company boards, e.g. greenhouse:gitlab,lever:spotify,ashby:ramp
       HD_BOARDS: ${HD_BOARDS:-}
       HD_BACKUP_HOURS: ${HD_BACKUP_HOURS:-24}
-      HD_EMBED: ${HD_EMBED:-off}
+      # Optional off-host copy (S3-compatible presigned URL or any HTTPS PUT/GET endpoint); restored on boot if the database is missing.
+      HD_BACKUP_URL: ${HD_BACKUP_URL:-}
+      HD_BACKUP_TOKEN: ${HD_BACKUP_TOKEN:-}
+      # auto = Ollama if reachable, else TF-IDF (the in-process model needs @huggingface/transformers, not in this image).
+      HD_EMBED: ${HD_EMBED:-auto}
 
 volumes:
   hd-data:

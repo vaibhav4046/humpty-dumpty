@@ -38,6 +38,19 @@ export interface CandidateProfile {
   opennessKnown?: boolean;
   /** true = hide roles that refuse visa sponsorship; undefined = not asked yet */
   needsSponsorship?: boolean;
+  /** true = the candidate explicitly chose not to state pay (counts as answered for completeness) */
+  salaryDeclined?: boolean;
+  /** work modes the candidate accepts when more than one ("remote or hybrid" => ['remote','hybrid']); remotePref is 'any' then */
+  remoteModes?: RemotePref[];
+  /** CV facts: every role found, education lines and leadership evidence. Never guessed, only read from the text. */
+  experience?: Array<{ title: string; company: string; period: string }>;
+  education?: string[];
+  /** largest team the candidate says they led/managed (people), from the CV or chat */
+  leadsPeople?: number;
+  /** largest number of people they say they mentored */
+  mentorsPeople?: number;
+  /** short quotes proving the two numbers above ("Led a team of four") */
+  leadershipEvidence?: string[];
   /** 0..1, how complete the profile is (drives the interview "progress" meter) */
   completeness: number;
 }
@@ -54,9 +67,38 @@ export interface Job {
   salaryMin: number | null;
   salaryMax: number | null;
   currency: string;
-  source: string; // 'seed' | 'remotive' | 'arbeitnow' | 'company'
+  source: string; // 'seed' | 'remotive' | 'arbeitnow' | 'company' | 'greenhouse:<token>' ...
   url: string;
   postedAt: string;
+  // ---- provenance and honesty (all optional so seeds and older rows stay valid) ----
+  /** the provider's id for this posting (used for the liveness re-check) */
+  extId?: string;
+  /** set when the posting has no recognised skills, so it is kept and grouped instead of dropped */
+  category?: string;
+  /** human name of where this role came from, e.g. "Remotive" or "Greenhouse (stripe)" */
+  sourceLabel?: string;
+  /** the original posting; the apply link must be this */
+  sourceUrl?: string;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
+  /** true = the posting itself states a pay range; false = anything shown for it is an estimate */
+  payStated?: boolean;
+  /** closed roles are hidden from feeds; they stay readable for people tracking them */
+  status?: 'open' | 'closed';
+  /** every place this role was found (the canonical row keeps all of them) */
+  sources?: Array<{ source: string; label: string; url: string }>;
+  /** user id of the employer who verified they own the company domain */
+  claimedBy?: string | null;
+  /** true for fictional seed data */
+  isDemo?: boolean;
+}
+
+/** Guest-safe job view served by GET /api/public/jobs: employer-origin roles only, no personal data. */
+export interface PublicJob {
+  id: string; title: string; company: string; location: string; remote: RemotePref; seniority: Seniority; category: string;
+  skills: string[]; salaryMin: number | null; salaryMax: number | null; currency: string; payStated: boolean;
+  postedAt: string; firstSeenAt: string; lastSeenAt: string;
+  source: string; sourceLabel: string; sourceUrl: string; excerpt: string; claimed: boolean;
 }
 
 export interface MatchBreakdown {
@@ -95,6 +137,8 @@ export interface HiringBrief {
   signals: string[];
   antiSignals: string[];
   location: string;
+  /** every city named when the manager listed several ("Leeds or Manchester"); location holds them joined with " or " */
+  locations?: string[];
   remote: RemotePref;
   salaryMin: number | null;
   salaryMax: number | null;
@@ -132,6 +176,8 @@ export interface CandidateMatch {
   recentlyStarted: boolean;
   stage: PipelineStage | 'new';
   source: 'network' | 'seed';
+  /** true for fictional seed candidates (same fact as source === 'seed', as an explicit flag) */
+  isDemo?: boolean;
 }
 
 export interface ChatMessage {
@@ -177,7 +223,19 @@ export type ChatEvent =
   | { type: 'delta'; text: string }
   | { type: 'profile'; profile: CandidateProfile }
   | { type: 'brief'; brief: HiringBrief; roleId: string }
-  | { type: 'done'; message: ChatMessage }
+  | { type: 'heard'; changes: HeardChange[] }
+  | { type: 'done'; message: ChatMessage; heard?: HeardChange[] }
   | { type: 'error'; message: string };
+
+/** One thing Humpty understood from a message or an edit, so the UI can show "I understood: ..." */
+export interface HeardChange {
+  /** profile key (currentTitle, yearsExperience, skills, goals, dealbreakers, location, remotePref, remoteModes, openness, needsSponsorship, currentCompany) or 'salary' */
+  field: string;
+  label: string;
+  before: string | number | boolean | string[] | null;
+  after: string | number | boolean | string[] | null;
+  /** plain sentence, e.g. "Removed 'relocate' from your goals." */
+  text: string;
+}
 
 export const SENIORITY_ORDER: Seniority[] = ['junior', 'mid', 'senior', 'staff', 'lead'];

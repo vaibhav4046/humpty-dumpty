@@ -1,0 +1,37 @@
+#cloud-config
+# Oracle Cloud Always Free VM (Ubuntu 22.04/24.04) -> Humpty & Dumpty in Docker.
+# NEVER RUN by the author: no Oracle account and no Docker here. Written from the cloud-init and Docker docs; expect to debug it once.
+#
+# Paste this into "Advanced options > Management > Cloud-init script" when creating the instance.
+# It contains NO secrets. After the first boot, SSH in and edit /opt/humpty-dumpty/.env (HD_PUBLIC_URL, mail, LLM, backup URL and
+# token), then run:  cd /opt/humpty-dumpty && sudo docker compose up -d
+#
+# Also needed outside this file (cloud-init cannot do them):
+#   - open TCP 80/443 (or 8787) in the VCN security list; Ubuntu images on OCI also ship iptables rules that block those ports.
+#   - TLS: put a reverse proxy in front (docs/DEPLOY.md section 3) and set HD_TRUST_PROXY=on in .env.
+#   - Oracle may RECLAIM idle Always Free instances (docs.oracle.com, Always Free resources; read 2026-12-04): keep HD_BACKUP_URL set.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - docker.io
+  - docker-compose-v2
+
+write_files:
+  - path: /opt/humpty-dumpty.env.template
+    permissions: "0644"
+    content: |
+      # Non-secret defaults. Add secrets here by hand after boot, never in this cloud-init.
+      HD_PUBLIC_URL=http://localhost:8787
+      HD_TRUST_PROXY=off
+      HD_BACKUP_HOURS=24
+      HD_LLM=auto
+      HD_EMBED=auto
+
+runcmd:
+  - systemctl enable --now docker
+  - git clone --depth 1 https://github.com/vaibhav4046/humpty-dumpty.git /opt/humpty-dumpty
+  - cp -n /opt/humpty-dumpty.env.template /opt/humpty-dumpty/.env
+  - chmod 600 /opt/humpty-dumpty/.env
+  - cd /opt/humpty-dumpty && docker compose up -d --build
