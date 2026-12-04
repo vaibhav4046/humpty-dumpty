@@ -6,6 +6,7 @@ import type { Db } from './db.ts';
 import { nowIso, parse } from './db.ts';
 import { emptyProfile } from './brain/profile.ts';
 import { emptyBrief } from './brain/brief.ts';
+import { isDeliverable, mailEnabled } from './mailer.ts';
 import { uid } from './text.ts';
 
 // ---------- candidates / profiles ----------
@@ -66,11 +67,11 @@ export function upsertJob(db: Db, job: Job): boolean {
 
 // ---------- roles / briefs ----------
 
-interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; created_at: string }
+interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; listed: number; created_at: string }
 
 const toRole = (r: RoleRow): Role_ & { blind: boolean; ownerId: string } => ({
   id: r.id, title: r.title, company: r.company, brief: parse<HiringBrief>(r.brief), briefVersion: r.brief_version, createdAt: r.created_at,
-  blind: !!r.blind, ownerId: r.owner_id,
+  blind: !!r.blind, listed: !!r.listed, ownerId: r.owner_id,
 });
 
 export function createRole(db: Db, owner: User, title: string, company: string): Role_ & { blind: boolean; ownerId: string } {
@@ -104,6 +105,7 @@ export function saveBrief(db: Db, roleId: string, brief: HiringBrief): number {
     db.run('UPDATE roles SET brief = ?, brief_version = ?, title = ? WHERE id = ?', JSON.stringify(brief), v, brief.roleTitle || row.title, roleId);
     db.run('INSERT INTO brief_versions (role_id, version, brief, created_at) VALUES (?, ?, ?, ?)', roleId, v, JSON.stringify(brief), nowIso());
   });
+  if (row.listed) syncRoleListing(db, roleId);
   return v;
 }
 
@@ -111,6 +113,44 @@ export function briefVersions(db: Db, roleId: string): Array<{ version: number; 
   return db
     .all<{ version: number; created_at: string; brief: string }>('SELECT version, created_at, brief FROM brief_versions WHERE role_id = ? ORDER BY version DESC', roleId)
     .map((r) => ({ version: r.version, createdAt: r.created_at, brief: parse<HiringBrief>(r.brief) }));
+}
+
+// ---------- employer listings: a role the owner chose to publish becomes a job candidates can see ----------
+
+export const roleJobId = (roleId: string): string => `co_${roleId}`;
+export const LISTING_MIN_COMPLETENESS = 0.5;
+
+/** Candidates see only what the owner wrote for them (summary + pitch), never criteria, signals or anti-signals. */
+export function listingFor(role: Role_ & { blind: boolean; ownerId: string }): Job | null {
+  const b = role.brief;
+  if (b.skills.length === 0 || b.completeness < LISTING_MIN_COMPLETENESS) return null;
+  return {
+    id: roleJobId(role.id), company: role.company, title: role.title,
+    description: [b.roleSummary, b.pitch].filter(Boolean).join('\n\n').slice(0, 700) || role.title,
+    skills: b.skills.slice(0, 10), seniority: b.seniority, location: b.location, remote: b.remote,
+    salaryMin: b.salaryMin, salaryMax: b.salaryMax, currency: b.currency, source: 'company', url: '', postedAt: role.createdAt,
+  };
+}
+
+/** Insert or refresh the job for a listed role; remove it when the role is unlisted or no longer qualifies. */
+export function syncRoleListing(db: Db, roleId: string): boolean {
+  const row = db.get<RoleRow>('SELECT * FROM roles WHERE id = ?', roleId);
+  const job = row && row.listed ? listingFor(toRole(row)) : null;
+  if (!job) { db.run('DELETE FROM jobs WHERE id = ?', roleJobId(roleId)); return false; }
+  db.run('INSERT INTO jobs (id, source, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data', job.id, 'company', JSON.stringify(job), nowIso());
+  return true;
+}
+
+export function setRoleListed(db: Db, roleId: string, listed: boolean): boolean {
+  db.run('UPDATE roles SET listed = ? WHERE id = ?', listed ? 1 : 0, roleId);
+  return syncRoleListing(db, roleId);
+}
+
+export function candidatesByIds(db: Db, ids: string[]): CandidateRecord[] {
+  if (!ids.length) return [];
+  return db.all<CandRow>(`SELECT * FROM candidates WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids).map((r) => ({
+    id: r.id, name: r.name, source: r.source === 'seed' ? ('seed' as const) : ('network' as const), profile: parse<CandidateProfile>(r.profile), stage: 'new' as const,
+  }));
 }
 
 export function setRoleBlind(db: Db, roleId: string, blind: boolean): void {
@@ -188,15 +228,16 @@ export function recentMessages(db: Db, userId: string, agent: string, scope: str
 // ---------- outbox ----------
 
 export function sendMail(db: Db, userId: string | null, to: string, subject: string, body: string, kind: OutboxEmail['kind']): OutboxEmail {
-  const m: OutboxEmail = { id: uid('mail_'), to, subject, body, kind, createdAt: nowIso() };
-  db.run('INSERT INTO outbox (id, user_id, to_addr, subject, body, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', m.id, userId, to, subject, body, kind, m.createdAt);
+  const status = mailEnabled() && isDeliverable(to) ? 'pending' : 'local';
+  const m: OutboxEmail = { id: uid('mail_'), to, subject, body, kind, status, createdAt: nowIso() };
+  db.run('INSERT INTO outbox (id, user_id, to_addr, subject, body, kind, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', m.id, userId, to, subject, body, kind, status, m.createdAt);
   return m;
 }
 
 export function outboxFor(db: Db, userId: string, limit = 50): OutboxEmail[] {
   return db
-    .all<{ id: string; to_addr: string; subject: string; body: string; kind: string; created_at: string }>('SELECT * FROM outbox WHERE user_id = ? ORDER BY created_at DESC LIMIT ?', userId, limit)
-    .map((r) => ({ id: r.id, to: r.to_addr, subject: r.subject, body: r.body, kind: r.kind as OutboxEmail['kind'], createdAt: r.created_at }));
+    .all<{ id: string; to_addr: string; subject: string; body: string; kind: string; status: string; created_at: string }>('SELECT * FROM outbox WHERE user_id = ? ORDER BY created_at DESC LIMIT ?', userId, limit)
+    .map((r) => ({ id: r.id, to: r.to_addr, subject: r.subject, body: r.body, kind: r.kind as OutboxEmail['kind'], status: r.status as OutboxEmail['status'], createdAt: r.created_at }));
 }
 
 // ---------- kv helpers for agent state ----------

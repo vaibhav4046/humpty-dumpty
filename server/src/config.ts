@@ -29,6 +29,17 @@ export const config = {
   jobScanEveryHours: Number(env('HD_JOBSCAN_HOURS', '24')),
   liveJobSources: env('HD_LIVE_JOBS', 'on') === 'on',
   slackWebhook: env('HD_SLACK_WEBHOOK', ''),
+  /** smtp://user:pass@host:587 (STARTTLS) or smtps://user:pass@host:465. Empty = emails stay in the local outbox. */
+  smtpUrl: env('HD_SMTP_URL', ''),
+  mailFrom: env('HD_MAIL_FROM', 'Humpty & Dumpty <no-reply@localhost>'),
+  /** Used for links in emails (password reset, verification). */
+  publicUrl: env('HD_PUBLIC_URL', `http://localhost:${env('PORT', '8787')}`).replace(/\/+$/, ''),
+  /** 'on' = believe X-Forwarded-For / -Proto (only behind your own reverse proxy). */
+  trustProxy: env('HD_TRUST_PROXY', 'off') === 'on',
+  /** Public ATS boards to ingest, e.g. "greenhouse:gitlab,lever:spotify,ashby:ramp". */
+  boards: env('HD_BOARDS', '').split(',').map((s) => s.trim()).filter(Boolean),
+  /** hours between automatic database backups; 0 disables */
+  backupEveryHours: Number(env('HD_BACKUP_HOURS', '0')),
   cookieName: 'hd_session',
   sessionDays: 14,
 };

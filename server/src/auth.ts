@@ -1,10 +1,12 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Role, User } from '../../shared/types.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { nowIso } from './db.ts';
+import { mailEnabled } from './mailer.ts';
+import { HttpError } from './routes/util.ts';
 import { uid } from './text.ts';
 
 export function hashPassword(password: string, salt = randomBytes(16).toString('hex')): { hash: string; salt: string } {
@@ -17,27 +19,45 @@ export function verifyPassword(password: string, hash: string, salt: string): bo
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-interface UserRow { id: string; email: string; name: string; role: string; pw_hash: string; salt: string }
+interface UserRow { id: string; email: string; name: string; role: string; pw_hash: string; salt: string; verified_at: string | null }
+
+const toUser = (r: UserRow): User => ({ id: r.id, email: r.email, name: r.name, role: r.role as Role, verified: !!r.verified_at });
 
 export function createUser(db: Db, email: string, name: string, role: Role, password: string): User {
   const { hash, salt } = hashPassword(password);
   const id = uid('u_');
-  db.run('INSERT INTO users (id, email, name, role, pw_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, email.toLowerCase(), name, role, hash, salt, nowIso());
-  return { id, email: email.toLowerCase(), name, role };
+  // Without SMTP nobody can receive a verification mail, so local installs start verified.
+  const verifiedAt = mailEnabled() ? null : nowIso();
+  db.run('INSERT INTO users (id, email, name, role, pw_hash, salt, created_at, verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, email.toLowerCase(), name, role, hash, salt, nowIso(), verifiedAt);
+  return { id, email: email.toLowerCase(), name, role, verified: verifiedAt !== null };
 }
 
 export function findUserByLogin(db: Db, email: string, password: string): User | null {
   const r = db.get<UserRow>('SELECT * FROM users WHERE email = ?', email.toLowerCase());
   // always run a hash to keep timing flat for unknown emails
   if (!r) { hashPassword(password, '00'.repeat(16)); return null; }
-  return verifyPassword(password, r.pw_hash, r.salt) ? { id: r.id, email: r.email, name: r.name, role: r.role as Role } : null;
+  return verifyPassword(password, r.pw_hash, r.salt) ? toUser(r) : null;
+}
+
+/** Peer address, or the first X-Forwarded-For hop when HD_TRUST_PROXY=on. Never trust the header otherwise: it is client-controlled. */
+export function clientIp(c: Context): string {
+  if (config.trustProxy) {
+    const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
+    if (fwd) return fwd;
+  }
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  return env?.incoming?.socket?.remoteAddress ?? 'local';
+}
+
+export function isHttps(c: Context): boolean {
+  return c.req.url.startsWith('https:') || (config.trustProxy && c.req.header('x-forwarded-proto') === 'https');
 }
 
 export function startSession(db: Db, c: Context, userId: string): void {
   const token = randomBytes(32).toString('hex');
   const exp = Date.now() + config.sessionDays * 86400_000;
   db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, exp);
-  setCookie(c, config.cookieName, token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: config.sessionDays * 86400, secure: c.req.url.startsWith('https:') });
+  setCookie(c, config.cookieName, token, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: config.sessionDays * 86400, secure: isHttps(c) });
 }
 
 export function endSession(db: Db, c: Context): void {
@@ -53,7 +73,7 @@ export function userFromRequest(db: Db, c: Context): User | null {
     'SELECT u.*, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?', token,
   );
   if (!r || r.expires_at < Date.now()) return null;
-  return { id: r.id, email: r.email, name: r.name, role: r.role as Role };
+  return toUser(r);
 }
 
 export type AuthEnv = { Variables: { user: User } };
@@ -88,4 +108,36 @@ export function rateLimit(key: string, max: number, windowMs: number): boolean {
   if (!a || a.reset < now) { attempts.set(key, { n: 1, reset: now + windowMs }); return true; }
   a.n++;
   return a.n <= max;
+}
+
+// ---------------- one-time tokens (password reset, email verification) ----------------
+
+export type TokenKind = 'reset' | 'verify';
+const hashToken = (raw: string): string => createHash('sha256').update(raw).digest('hex');
+
+/** Only the hash is stored, so a database leak does not leak usable links. One live token per user and kind. */
+export function createToken(db: Db, userId: string, kind: TokenKind, ttlMs: number): string {
+  const raw = randomBytes(32).toString('hex');
+  db.run('DELETE FROM auth_tokens WHERE user_id = ? AND kind = ?', userId, kind);
+  db.run('INSERT INTO auth_tokens (token_hash, user_id, kind, expires_at) VALUES (?, ?, ?, ?)', hashToken(raw), userId, kind, Date.now() + ttlMs);
+  return raw;
+}
+
+/** Returns the user id and burns the token, or null when unknown/expired/wrong kind. */
+export function consumeToken(db: Db, raw: string, kind: TokenKind): string | null {
+  const h = hashToken(raw);
+  const r = db.get<{ user_id: string; expires_at: number; kind: string }>('SELECT user_id, expires_at, kind FROM auth_tokens WHERE token_hash = ?', h);
+  if (!r || r.kind !== kind) return null;
+  db.run('DELETE FROM auth_tokens WHERE token_hash = ?', h);
+  return r.expires_at >= Date.now() ? r.user_id : null;
+}
+
+export function purgeExpired(db: Db): void {
+  db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+  db.run('DELETE FROM auth_tokens WHERE expires_at < ?', Date.now());
+}
+
+/** Contacting real people needs a confirmed address. Local installs (no SMTP) are always verified. */
+export function assertVerified(user: User): void {
+  if (mailEnabled() && !user.verified) throw new HttpError(403, 'confirm your email first (check your inbox)');
 }

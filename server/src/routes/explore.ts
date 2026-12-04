@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Job, JobMatch } from '../../../shared/types.ts';
-import { requireUser } from '../auth.ts';
+import { assertVerified, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
@@ -9,6 +9,7 @@ import { applyVisaFilter, companyCards, toFeedItem } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
 import { matchJobs } from '../matching.ts';
 import * as repo from '../repo.ts';
+import { expressInterest } from '../services.ts';
 import { HttpError } from './util.ts';
 
 const idSet = (db: Db, table: 'tracker' | 'job_seen', userId: string): Set<string> =>
@@ -52,6 +53,19 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const item: FeedItem = toFeedItem(m, ctx);
     const similar = corpus.filter((j) => j.company === job.company && j.id !== job.id).slice(0, 5).map((j: Job) => ({ id: j.id, title: j.title, location: j.location }));
     return c.json({ item, similar });
+  });
+
+  /** Apply to a directly listed role. Applying is the consent: Dumpty's owner receives the profile summary and contact details. */
+  r.post('/jobs/:id/interest', async (c) => {
+    const u = c.get('user');
+    assertVerified(u);
+    const { profile } = repo.getOrCreateCandidate(db, u);
+    if (profile.completeness < 0.4) throw new HttpError(400, 'finish a bit more of your Humpty interview first, so the employer gets a useful profile');
+    try {
+      return c.json(await expressInterest(db, u, c.req.param('id')));
+    } catch (e) {
+      throw new HttpError(404, e instanceof Error ? e.message : 'failed');
+    }
   });
 
   r.post('/jobs/:id/seen', (c) => {

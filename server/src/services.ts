@@ -109,6 +109,20 @@ export async function decideIntro(db: Db, intro: repo.IntroRow, accept: boolean)
   }
 }
 
+/** A candidate applies to a directly listed role. Applying is the consent, so contact details are shared at once. */
+export async function expressInterest(db: Db, user: User, jobId: string): Promise<{ status: repo.IntroRow['status']; company: string }> {
+  const job = repo.getJob(db, jobId);
+  const role = job?.source === 'company' ? repo.getRole(db, jobId.slice(3)) : undefined;
+  if (!job || !role || !role.listed) throw new Error('this role is not open for direct applications');
+  const cand = repo.getOrCreateCandidate(db, user);
+  const existing = repo.getIntro(db, role.id, cand.id);
+  if (existing) return { status: existing.status, company: role.company };
+  const intro = repo.createIntro(db, role.id, cand.id, 'Applied through Humpty (candidate-initiated).', null);
+  repo.setStage(db, role.id, cand.id, 'intro_requested');
+  await decideIntro(db, intro, true);
+  return { status: 'accepted', company: role.company };
+}
+
 /** Simulated-candidate decisions: active people say yes more often. Deterministic per candidate+role. */
 export async function processDueIntros(db: Db, now = Date.now()): Promise<number> {
   const due = repo.dueIntros(db, now);

@@ -4,14 +4,16 @@ import { Hono } from 'hono';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
 import type { Role } from '../../shared/types.ts';
-import { createUser, endSession, findUserByLogin, rateLimit, requireJson, requireUser, startSession, userFromRequest } from './auth.ts';
+import { clientIp, createUser, endSession, findUserByLogin, isHttps, rateLimit, requireJson, requireUser, startSession, userFromRequest } from './auth.ts';
 import type { AuthEnv } from './auth.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { embedAvailable } from './embed.ts';
 import { scanLiveJobs } from './ingest.ts';
 import { getLlmStatus, probeLlm } from './llm.ts';
+import { mailEnabled } from './mailer.ts';
 import * as repo from './repo.ts';
+import { accountRoutes, sendVerification } from './routes/account.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
 import { exploreRoutes } from './routes/explore.ts';
 import { hiringRoutes } from './routes/hiring.ts';
@@ -44,6 +46,8 @@ export function createApp(db: Db): Hono<AuthEnv> {
     c.header('x-content-type-options', 'nosniff');
     c.header('referrer-policy', 'strict-origin-when-cross-origin');
     c.header('permissions-policy', 'camera=(), geolocation=(), microphone=(self)');
+    c.header('x-frame-options', 'DENY');
+    if (isHttps(c)) c.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
   });
 
   app.get('/api/health', (c) =>
@@ -51,17 +55,19 @@ export function createApp(db: Db): Hono<AuthEnv> {
       ok: true,
       llm: getLlmStatus(),
       embeddings: { model: config.embedModel, available: embedAvailable() },
+      mail: { delivery: mailEnabled() ? 'smtp' : 'local-outbox' },
       jobs: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')?.n ?? 0,
       candidates: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM candidates')?.n ?? 0,
     }),
   );
 
   app.post('/api/auth/signup', async (c) => {
-    if (!rateLimit(`signup:${c.req.header('x-forwarded-for') ?? 'local'}`, 20, 3600_000)) throw new HttpError(429, 'too many sign-ups, try later');
+    if (!rateLimit(`signup:${clientIp(c)}`, 20, 3600_000)) throw new HttpError(429, 'too many sign-ups, try later');
     const b = await body(c, signup);
     if (db.get('SELECT 1 FROM users WHERE email = ?', b.email.toLowerCase())) throw new HttpError(409, 'that email already has an account');
     const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
     if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
+    sendVerification(db, user);
     startSession(db, c, user.id);
     return c.json({ user });
   });
@@ -82,6 +88,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
 
   app.get('/api/me', (c) => c.json({ user: userFromRequest(db, c) }));
 
+  app.route('/api', accountRoutes(db));
   app.route('/api/humpty', humptyRoutes(db));
   app.route('/api/humpty', exploreRoutes(db));
   app.route('/api/dumpty', dumptyRoutes(db));

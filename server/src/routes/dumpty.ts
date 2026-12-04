@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { HiringBrief, PipelineStage } from '../../../shared/types.ts';
-import { requireUser } from '../auth.ts';
+import { assertVerified, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { dumptyTurn, ensureGreeting } from '../brain/agents.ts';
 import { briefCompleteness } from '../brain/brief.ts';
@@ -18,6 +18,7 @@ const briefEdit = z.object({
   roleTitle: z.string().max(120).optional(), roleSummary: z.string().max(1500).optional(),
   seniority: z.enum(['junior', 'mid', 'senior', 'staff', 'lead']).optional(),
   criteria: z.array(z.object({ id: z.string().max(40), label: z.string().min(2).max(200), weight: z.number().int().min(1).max(5), must: z.boolean() })).max(12).optional(),
+  skills: z.array(z.string().min(1).max(40)).max(15).optional(),
   signals: z.array(z.string().max(160)).max(8).optional(), antiSignals: z.array(z.string().max(160)).max(8).optional(),
   location: z.string().max(80).optional(), remote: z.enum(['remote', 'hybrid', 'onsite', 'any']).optional(),
   salaryMin: z.number().min(0).nullable().optional(), salaryMax: z.number().min(0).nullable().optional(),
@@ -45,10 +46,19 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
   r.get('/roles/:id', (c) => c.json({ role: own(c.get('user').id, c.req.param('id')) }));
 
   r.patch('/roles/:id', async (c) => {
-    const b = await body(c, z.object({ blind: z.boolean() }));
-    own(c.get('user').id, c.req.param('id'));
-    repo.setRoleBlind(db, c.req.param('id'), b.blind);
-    return c.json({ blind: b.blind });
+    const b = await body(c, z.object({ blind: z.boolean().optional(), listed: z.boolean().optional() }).refine((x) => x.blind !== undefined || x.listed !== undefined, 'nothing to change'));
+    const u = c.get('user');
+    const role = own(u.id, c.req.param('id'));
+    if (b.blind !== undefined) repo.setRoleBlind(db, role.id, b.blind);
+    if (b.listed !== undefined) {
+      if (b.listed) {
+        assertVerified(u);
+        if (!repo.listingFor(role)) throw new HttpError(400, 'finish the brief first: add at least one skill and reach 50% completeness');
+      }
+      repo.setRoleListed(db, role.id, b.listed);
+    }
+    const now = own(u.id, role.id);
+    return c.json({ blind: now.blind, listed: !!now.listed });
   });
 
   r.get('/roles/:id/history', async (c) => {
@@ -107,6 +117,7 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
   r.post('/roles/:id/candidates/:cid/intro', async (c) => {
     const u = c.get('user');
     own(u.id, c.req.param('id'));
+    assertVerified(u);
     try {
       return c.json({ intro: await requestIntro(db, u, c.req.param('id'), c.req.param('cid')) });
     } catch (e) {
@@ -117,7 +128,8 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
   r.get('/roles/:id/pipeline', async (c) => {
     const role = own(c.get('user').id, c.req.param('id'));
     const entries = repo.pipelineFor(db, role.id);
-    const recs = repo.candidateRecords(db).filter((x) => entries.some((e) => e.candidateId === x.id));
+    // Candidates who applied directly may not have opted into the network, so look them up by id.
+    const recs = repo.candidatesByIds(db, entries.map((e) => e.candidateId));
     const cards = await matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), blind: role.blind, min: 0, limit: 200 });
     const byId = new Map(cards.map((x) => [x.candidateId, x]));
     return c.json({

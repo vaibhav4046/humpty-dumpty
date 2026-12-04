@@ -13,6 +13,8 @@ export interface User {
   email: string;
   name: string;
   role: Role;
+  /** false until the email link is used; always true when the server has no SMTP (local mode) */
+  verified?: boolean;
 }
 
 export interface CandidateProfile {
@@ -145,6 +147,8 @@ export interface Role_ {
   company: string;
   brief: HiringBrief;
   briefVersion: number;
+  /** true = shown to candidates on Humpty's job board */
+  listed?: boolean;
   createdAt: string;
 }
 
@@ -163,6 +167,8 @@ export interface OutboxEmail {
   subject: string;
   body: string;
   kind: 'intro' | 'digest' | 'decline' | 'pitch' | 'system';
+  /** local = stays in this outbox; pending/sent/failed = real SMTP delivery */
+  status?: 'local' | 'pending' | 'sent' | 'failed';
   createdAt: string;
 }
 

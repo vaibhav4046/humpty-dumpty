@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS cand_seen (role_id TEXT NOT NULL, candidate_id TEXT N
 CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, model TEXT NOT NULL, vec TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, expires_at INTEGER NOT NULL
+);
 `;
 
 export class Db {
@@ -65,6 +68,20 @@ export class Db {
   constructor(path: string) {
     this.raw = new DatabaseSync(path);
     this.raw.exec(SCHEMA);
+    this.migrate();
+  }
+
+  /** CREATE TABLE IF NOT EXISTS never alters an existing table, so new columns are added here. */
+  private migrate(): void {
+    const add = (table: string, column: string, ddl: string): void => {
+      const cols = this.all<{ name: string }>(`PRAGMA table_info(${table})`).map((c) => c.name);
+      if (!cols.includes(column)) this.raw.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+    };
+    add('outbox', 'status', "TEXT NOT NULL DEFAULT 'local'");
+    add('outbox', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+    add('outbox', 'last_error', "TEXT NOT NULL DEFAULT ''");
+    add('users', 'verified_at', 'TEXT');
+    add('roles', 'listed', 'INTEGER NOT NULL DEFAULT 0');
   }
 
   run(sql: string, ...params: Param[]): void {
