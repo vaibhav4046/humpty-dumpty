@@ -9,6 +9,7 @@ import { embed } from './embed.ts';
 import { logSignal, learnedAdjust } from './learn.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
+import { getUserSettings } from './settings.ts';
 import { hash32, joinList } from './text.ts';
 
 // ---------------- webhooks (SSRF-guarded) ----------------
@@ -149,6 +150,7 @@ function sentSet(db: Db, key: string): Set<string> {
 export async function runCandidateDigest(db: Db, user: User, force = false): Promise<number> {
   const cand = repo.getOrCreateCandidate(db, user);
   if (cand.profile.completeness < 0.5) return 0;
+  if (!force && getUserSettings(db, user.id).notifications.digest === 'off') return 0;
   const key = `digest_jobs:${user.id}`;
   const sent = sentSet(db, key);
   const ms = await matchJobs(cand.profile, repo.allJobs(db), { embed: (t) => embed(db, t), learned: learnedAdjust(db, user.id), min: 60, limit: 20 });

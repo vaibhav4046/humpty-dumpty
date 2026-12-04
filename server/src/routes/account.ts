@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { User } from '../../../shared/types.ts';
-import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, requireUser } from '../auth.ts';
+import { clientIp, consumeToken, createToken, findUserByLogin, hashPassword, requireUser, startSession } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { rateLimit } from '../auth.ts';
 import { config } from '../config.ts';
@@ -110,6 +110,20 @@ export function accountRoutes(db: Db): Hono<AuthEnv> {
     if (u.verified) return c.json({ ok: true, already: true });
     if (!rateLimit(`resend:${u.id}`, 3, HOUR)) throw new HttpError(429, 'verification was already sent a few times, check your inbox and spam');
     sendVerification(db, u);
+    return c.json({ ok: true });
+  });
+
+  r.post('/me/password', requireUser(db), async (c) => {
+    const u = c.get('user');
+    const b = await body(c, z.object({ current: z.string().max(200), next: z.string().min(8).max(200) }));
+    if (!rateLimit(`pw:${u.id}`, 10, HOUR)) throw new HttpError(429, 'too many attempts, try again later');
+    if (!findUserByLogin(db, u.email, b.current)) throw new HttpError(403, 'your current password is not right');
+    const { hash, salt } = hashPassword(b.next);
+    db.tx(() => {
+      db.run('UPDATE users SET pw_hash = ?, salt = ? WHERE id = ?', hash, salt, u.id);
+      db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
+    });
+    startSession(db, c, u.id); // every other device is signed out; this one stays in
     return c.json({ ok: true });
   });
 

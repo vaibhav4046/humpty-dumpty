@@ -71,7 +71,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
     if (!rateLimit(`signup:${clientIp(c)}`, 20, 3600_000)) throw new HttpError(429, 'too many sign-ups, try later');
     const b = await body(c, signup);
     if (!registrationOpen(db)) throw new HttpError(403, 'sign-ups are closed on this server');
-    if (db.get('SELECT 1 FROM users WHERE email = ?', b.email.toLowerCase())) throw new HttpError(409, 'that email already has an account');
+    if (db.get('SELECT 1 FROM users WHERE email = ?', b.email.toLowerCase())) throw new HttpError(409, 'We could not create that account. If you already have one, log in or reset your password.');
     const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
     if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
     sendVerification(db, user);
