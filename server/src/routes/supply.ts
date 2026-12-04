@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ClaimError, ensureCompany, rememberAdoption, startClaim, verifyClaim } from '../claims.ts';
+import { ClaimError, domainFitsCompany, ensureCompany, rememberAdoption, startClaim, verifyClaim } from '../claims.ts';
 import type { ClaimDeps } from '../claims.ts';
 import { clientIp, rateLimit, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
@@ -91,6 +91,7 @@ export function supplyRoutes(db: Db): Hono<AuthEnv> {
     if (!boardSource(`${b.provider}:${b.token}`)) throw new HttpError(400, 'that provider or board token is not supported');
     const preview = await previewBoard(supplyDeps.polite, b.provider, b.token);
     if (!preview) throw new HttpError(400, 'that board did not answer, so it was not added');
+    if (!domainFitsCompany(b.domain, preview.company, b.token)) throw new HttpError(400, `${b.domain} does not look like ${preview.company}'s own domain, so these roles cannot be tied to it. Use the company's main domain.`);
     const company = await claimGuard(() => ensureCompany(db, { domain: b.domain, name: preview.company, boardId: `${b.provider}:${b.token}` }));
     registerBoard(db, { provider: b.provider, token: b.token, company: preview.company, domain: company.domain }, 'owner');
     rememberAdoption(db, user.id, `${b.provider}:${b.token}`);

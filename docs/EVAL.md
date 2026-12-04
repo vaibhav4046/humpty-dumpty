@@ -31,6 +31,8 @@ Five first messages from made-up candidates, 45 fields checked in total (level, 
 
 Misses with the rules brain: the place in "3 years with React and TypeScript in Manchester", "I lead a data science team in Berlin" and "one year of Swift, London", and "one year" was not read as 1. The local model fixed all but the Manchester one.
 
+After this table was made, the rules brain was changed to read a single city named in passing ("roles in Leeds", "React in Manchester", "..., London"). That change has unit tests; the table above was not re-run. "one year" is still not read as 1.
+
 Five messages is a smoke check, not a benchmark.
 
 ## 3. Not measured

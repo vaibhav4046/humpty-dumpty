@@ -207,7 +207,7 @@ export function JobPage() {
 
 type InviteState = { kind: 'loading' } | { kind: 'invalid' } | { kind: 'error'; message: string } | { kind: 'ok'; token: string; info: InviteInfo };
 
-/** /join?invite=TOKEN: someone was sent a link to claim their company's roles. The token rides in sessionStorage through sign-up. */
+/** /join?invite=TOKEN: someone was sent a link to claim their company's roles. The token rides in localStorage (the email-confirm link opens a new tab, which would lose sessionStorage) through sign-up. */
 export function JoinPage() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
@@ -252,7 +252,7 @@ export function JoinPage() {
   }
 
   const { info } = state;
-  const carry = (to: string) => { saveInvite(window.sessionStorage, { token: state.token, company: info.company, boardIds: info.boardIds }); nav(to); };
+  const carry = (to: string) => { saveInvite(window.localStorage, { token: state.token, company: info.company, boardIds: info.boardIds }); nav(to); };
   return (
     <PixelPanel title="Invitation" titleAs="p" tone="glass" className="pub-join">
       <div className="pub-aside">

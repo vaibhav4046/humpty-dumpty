@@ -444,3 +444,13 @@ test('a demo candidate contact email has no spaces in it', async () => {
   assert.ok(made.length > 0, 'precondition: a simulated candidate said yes');
   for (const i of made) assert.match(i.contact.email, /^[a-z0-9.'-]+@demo\.invalid$/, i.contact.email);
 });
+
+test('with no place on file, one city named in passing becomes the place; two cities or a known place do not', async () => {
+  const { interpretTurn, emptyProfile } = await import('./brain/profile.ts');
+  const read = (t: string, loc = ''): string | undefined => interpretTurn(t, null, { ...emptyProfile(), location: loc }).patch.location;
+  assert.equal(read('Looking for backend engineer roles in Leeds'), 'Leeds');
+  assert.equal(read('Frontend dev here, 3 years with React and TypeScript in Manchester.'), 'Manchester');
+  assert.equal(read('Junior iOS developer, one year of Swift, London.'), 'London');
+  assert.equal(read('Open to roles in Leeds or Manchester'), undefined);
+  assert.equal(read('Looking for roles in Leeds', 'Bristol'), undefined);
+});

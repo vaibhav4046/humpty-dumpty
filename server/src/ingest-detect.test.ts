@@ -236,11 +236,11 @@ test('claims: DNS TXT or well-known file proves control; only then do the roles 
     assert.equal((await boss.req('POST', '/api/companies/nope/claim', {})).status, 404);
 
     // DNS path on a second company
-    const second = await boss.req('POST', '/api/boards/adopt', { provider: 'greenhouse', token: 'acme', domain: 'second.example' });
+    const second = await boss.req('POST', '/api/boards/adopt', { provider: 'greenhouse', token: 'acme', domain: 'acme.org' });
     assert.equal(second.status, 200);
     const id2 = second.body.company.id as string;
     const s2 = await boss.req('POST', `/api/companies/${id2}/claim`, {});
-    supplyDeps.resolveTxt = async (d) => (d === 'second.example' ? [['v=spf1 -all'], [s2.body.proof.slice(0, 20), s2.body.proof.slice(20)]] : []);
+    supplyDeps.resolveTxt = async (d) => (d === 'acme.org' ? [['v=spf1 -all'], [s2.body.proof.slice(0, 20), s2.body.proof.slice(20)]] : []);
     assert.deepEqual((await boss.req('POST', `/api/companies/${id2}/claim/verify`, {})).body.method, 'dns', 'TXT strings that DNS split in two are joined');
   } finally { restore(); }
 });

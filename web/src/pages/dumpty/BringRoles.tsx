@@ -173,7 +173,7 @@ export function BringRoles({ title = 'Bring your roles', onNeedChat }: { title?:
   const [companies, setCompanies] = useState<EmployerCompany[]>([]);
   const [listNote, setListNote] = useState('');
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [invite, setInvite] = useState<PendingInvite | null>(() => readInvite(window.sessionStorage));
+  const [invite, setInvite] = useState<PendingInvite | null>(() => readInvite(window.localStorage));
 
   const loadCompaniesList = useCallback(() => {
     employerApi.companies()
@@ -192,7 +192,7 @@ export function BringRoles({ title = 'Bring your roles', onNeedChat }: { title?:
     setBusy(true); setErr(''); setDet(null); setAdopted(null);
     try { setDet(await employerApi.detect(input.trim())); } catch (er) { setErr((er as Error).message); } finally { setBusy(false); }
   };
-  const dropInvite = useCallback(() => { clearInvite(window.sessionStorage); setInvite(null); }, []);
+  const dropInvite = useCallback(() => { clearInvite(window.localStorage); setInvite(null); }, []);
   const onAdopted = useCallback((r: AdoptResult) => { setAdopted(r); dropInvite(); loadCompaniesList(); }, [dropInvite, loadCompaniesList]);
 
   return (

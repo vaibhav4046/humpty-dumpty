@@ -50,6 +50,20 @@ export function rememberAdoption(db: Db, userId: string, boardId: string): void 
 export const getCompany = (db: Db, id: string): CompanyRow | undefined => db.get<CompanyRow>('SELECT * FROM companies WHERE id = ?', id);
 export const companyByDomain = (db: Db, domain: string): CompanyRow | undefined => db.get<CompanyRow>('SELECT * FROM companies WHERE domain = ?', domain.toLowerCase());
 
+const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+/**
+ * Does this domain plausibly belong to the company behind a board? Proving control of a domain says nothing about whose roles a board holds,
+ * so without this anyone could mark another company's roles "claimed" using a domain of their own.
+ * ponytail: name heuristic. The domain's main label must be the start of the company name or the board token ("ramp.com" for Ramp, "scale.com"
+ * for Scale AI). It refuses real companies whose domain differs from their name ("getcruise.com") and cannot stop a lookalike TLD ("ramp.io").
+ * Upgrade path: an admin approval queue for refused pairs.
+ */
+export function domainFitsCompany(domain: string, name: string, token: string): boolean {
+  const labels = cleanDomain(domain).replace(/^www\./, '').split('.');
+  const main = slug(labels.length > 2 && /^(?:co|com|org|net|ac|gov)$/.test(labels[labels.length - 2]) ? labels[labels.length - 3] : labels[labels.length - 2] ?? '');
+  return main.length >= 2 && [slug(name), slug(token)].some((x) => x.startsWith(main));
+}
+
 /** One row per domain. A later call only fills a missing board or name; it never changes who has claimed it. */
 export function ensureCompany(db: Db, o: { domain: string; name: string; boardId?: string | null }): CompanyRow {
   const domain = cleanDomain(o.domain);

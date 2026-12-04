@@ -2,7 +2,7 @@ import type { CandidateProfile, Seniority } from '../../../shared/types.ts';
 import { extractLeadership } from '../leadership.ts';
 import {
   companyFromText, declinesPay, extractLocation, extractRemotePref, extractSalary, extractSkills, extractWorkModes, extractYears, inferSeniority,
-  normalizeSkills, titleFromText,
+  normalizeSkills, titleFromText, extractLocations,
 } from '../skills.ts';
 import { sentenceCase } from '../text.ts';
 import { bareDealbreakers, goalsFrom, parseCorrections, parseNegations, sameTopic } from './intent.ts';
@@ -104,6 +104,12 @@ export function interpretTurn(text: string, focus: ProfileField | null, current:
   const titleThenPlace = !!title && new RegExp(`${escapeRe(title)}\\s*,?\\s+(?:based\\s+)?in\\s`, 'i').test(read);
   const loc = focus === 'where' || titleThenPlace || LOCATION_CUE.test(read) ? extractLocation(read) : null;
   if (loc) patch.location = loc;
+  else if (!current.location && /\b(?:looking for|want|seeking|searching for|interested in|years?|yrs?)\b/i.test(read) && !/\b(?:relocat\w*|mov(?:e|ing) to)\b/i.test(read)) {
+    // ponytail: with no place on file, a single city named anywhere in what they affirmed ("roles in Leeds", "React in Manchester", "..., London.")
+    // is taken as the place. It can be wrong ("a Berlin client"); the Heard strip shows it and one message corrects it.
+    const named = [...new Set(extractLocations(read))];
+    if (named.length === 1) patch.location = named[0];
+  }
   const wm = extractWorkModes(corr.rest);
   if (wm.modes.length === 1) { patch.remotePref = wm.modes[0]; patch.remoteModes = []; }
   else if (wm.modes.length > 1) { patch.remotePref = 'any'; patch.remoteModes = wm.modes.length === 3 ? [] : wm.modes; }

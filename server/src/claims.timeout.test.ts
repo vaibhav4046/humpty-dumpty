@@ -52,3 +52,13 @@ test('a resolver that answers with no matching record is a plain miss, not a tim
   assert.equal(r.verified, false);
   assert.equal(r.reason, undefined);
 });
+
+test('a board can only be tied to a domain that looks like the company', async () => {
+  const { domainFitsCompany } = await import('./claims.ts');
+  assert.equal(domainFitsCompany('ramp.com', 'Ramp', 'ramp'), true);
+  assert.equal(domainFitsCompany('www.scale.com', 'Scale AI', 'scaleai'), true);
+  assert.equal(domainFitsCompany('acme.co.uk', 'Acme Ltd', 'acme'), true);
+  assert.equal(domainFitsCompany('living-tri-windsor.trycloudflare.com', 'Ramp', 'ramp'), false);
+  assert.equal(domainFitsCompany('ramp-jobs.io', 'Ramp', 'ramp'), false);
+  assert.equal(domainFitsCompany('evil.com', 'Ramp', 'ramp'), false);
+});

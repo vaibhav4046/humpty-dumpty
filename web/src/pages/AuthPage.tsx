@@ -20,8 +20,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // an invited employer (see /join) carries the invite in sessionStorage and lands on the claim screen
-  if (user) return <Navigate to={afterAuthPath(user.role, !!readInvite(window.sessionStorage))} replace />;
+  // an invited employer (see /join) carries the invite in localStorage (the email-confirm link opens a new tab, which would lose sessionStorage) and lands on the claim screen
+  if (user) return <Navigate to={afterAuthPath(user.role, !!readInvite(window.localStorage))} replace />;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +30,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     try {
       const u = mode === 'login' ? await login(email, password) : await signup({ email, name, password, role });
       if ('checkEmail' in u) { nav('/login', { replace: true, state: { notice: u.checkEmail } }); return; }
-      nav(afterAuthPath(u.role, !!readInvite(window.sessionStorage)), { replace: true });
+      nav(afterAuthPath(u.role, !!readInvite(window.localStorage)), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'something went wrong');
     } finally {
