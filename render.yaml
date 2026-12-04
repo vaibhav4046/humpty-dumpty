@@ -48,6 +48,12 @@ services:
         sync: false
       - key: HD_LLM_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY      # optional: with a key set, HD_LLM=auto uses Claude (HD_CLAUDE_MODEL, default claude-opus-5-5)
+        sync: false
+      - key: HD_ADMIN_EMAIL         # set before anyone signs up, or the first account becomes the admin
+        sync: false
+      - key: HD_DEMO_DATA           # off for a real site
+        value: "off"
       - key: HD_BACKUP_URL
         sync: false
       - key: HD_BACKUP_TOKEN
