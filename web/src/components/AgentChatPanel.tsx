@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { ChatEvent, ChatMessage } from '../../../shared/types';
 import { Sprite } from '../pixel';
 import type { SpriteState } from '../pixel';
@@ -7,6 +8,7 @@ import { PixelInput } from '../pixel/ui/PixelInput';
 import { useVoice } from '../voice';
 import type { VoiceState } from '../voice';
 import { useAgentChat } from '../hooks/useAgentChat';
+import '../styles/candidate.css';
 
 const STATE_LABEL: Record<VoiceState, string> = {
   idle: 'mic off',
@@ -34,9 +36,11 @@ export interface AgentChatPanelProps {
   onEvent?: (e: ChatEvent) => void;
   /** called after each completed reply (e.g. to refresh matches) */
   onReplyDone?: () => void;
+  /** optional content between the conversation and the input (e.g. the "I understood" strip); backward compatible */
+  belowLog?: ReactNode;
 }
 
-export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent, onReplyDone }: AgentChatPanelProps) {
+export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent, onReplyDone, belowLog }: AgentChatPanelProps) {
   const [draft, setDraft] = useState('');
   const [interim, setInterim] = useState('');
   const [stt, setStt] = useState<'whisper' | 'browser'>('browser');
@@ -97,6 +101,7 @@ export function AgentChatPanel({ who, path, extra, initial, placeholder, onEvent
         ))}
       </div>
 
+      {belowLog}
       {talking && <div className="interim" aria-live="polite">{interim}</div>}
       {chat.error && <p className="err" role="alert">{chat.error}</p>}
 

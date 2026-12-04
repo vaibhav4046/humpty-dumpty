@@ -2,15 +2,18 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import type { HomeData } from '../../api';
+import type { IntroSummary } from '../../api.candidate';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelPanel } from '../../pixel/ui/PixelPanel';
 import { PixelTag } from '../../pixel/ui/PixelTag';
+import '../../styles/candidate.css';
 import './explore.css';
+import { OPT_IN_LABEL } from './profileLogic';
 import { formatRange } from './exploreUtils';
 
 const greeting = (h: number): string => (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
 
-export function Home() {
+export function Home({ pending, network, onNetwork }: { pending: IntroSummary | null; network: boolean; onNetwork(v: boolean): void }) {
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState('');
   const [, setSp] = useSearchParams();
@@ -30,6 +33,14 @@ export function Home() {
         <p className="muted small" style={{ margin: 0 }}>It&apos;s {date}.</p>
       </PixelPanel>
 
+      {pending && pending.pendingIntros > 0 && (
+        <PixelPanel tone="glass" className="hc-intro-card">
+          <h3 style={{ margin: 0 }}>{pending.pendingIntros === 1 ? '1 employer wants to meet you' : `${pending.pendingIntros} employers want to meet you`}</h3>
+          {pending.latest && <p className="small" style={{ margin: '4px 0' }}>Latest: {pending.latest.roleTitle} at {pending.latest.company}. Nothing is shared until you say yes.</p>}
+          <PixelButton size="sm" onClick={() => setSp({ tab: 'intros' })}>Review introductions</PixelButton>
+        </PixelPanel>
+      )}
+
       {data.askSponsorship && (
         <PixelPanel title="Where can you work?" tone="cream">
           <p className="small">Do you need a visa sponsored to work in the roles you want? Humpty will hide jobs that say they won&apos;t sponsor.</p>
@@ -41,9 +52,24 @@ export function Home() {
       )}
 
       {!data.ready
-        ? <p className="empty">Chat with Humpty first so there is something to match. Your picks show up here.</p>
-        : (
-          <PixelPanel title={`${data.newForYou} new for you`} tone="glass">
+        ? (
+          <PixelPanel title="Next step" tone="glass">
+            <p className="small" style={{ marginTop: 0 }}>Humpty has nothing to match yet. Tell it your job title, years and skills in Chat, or paste a CV, and your picks appear here.</p>
+            <PixelButton size="sm" onClick={() => setSp({ tab: 'chat' })}>Start in Chat</PixelButton>
+          </PixelPanel>
+        )
+        : data.topPicks.length === 0
+          ? (
+            <PixelPanel title="No picks right now" tone="glass">
+              <p className="small" style={{ marginTop: 0 }}>Nothing open fits you well enough to recommend. That is not a bug: roles below your level, in a different field, or with your dealbreakers are hidden. Add skills or loosen something in your profile, or look at what was hidden.</p>
+              <div className="row">
+                <PixelButton size="sm" onClick={() => setSp({ tab: 'explore' })}>Open Explore (see what was hidden)</PixelButton>
+                <PixelButton size="sm" variant="secondary" onClick={() => setSp({ tab: 'chat' })}>Edit my profile</PixelButton>
+              </div>
+            </PixelPanel>
+          )
+          : (
+          <PixelPanel title={data.newForYou > 0 ? `${data.newForYou} new for you` : 'Top picks for you'} tone="glass">
             <ul className="list">
               {data.topPicks.map((i) => (
                 <li key={i.job.id}>
@@ -80,6 +106,13 @@ export function Home() {
             ))}
           </ul>
           <PixelButton size="sm" variant="secondary" onClick={() => setSp({ tab: 'explore', view: 'companies' })}>Explore companies</PixelButton>
+        </PixelPanel>
+      )}
+
+      {data.ready && !network && (
+        <PixelPanel title="Employers cannot find you yet" tone="cream">
+          <p className="small" style={{ marginTop: 0 }}>Right now Humpty only matches you to jobs. If you want employers to be able to ask to meet you, switch it on. You approve every intro, and nothing is shared before your yes.</p>
+          <PixelButton size="sm" onClick={() => onNetwork(true)}>{OPT_IN_LABEL}</PixelButton>
         </PixelPanel>
       )}
     </div>

@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CandidateProfile } from '../../../../shared/types';
 import { api } from '../../api';
-import type { IntroForCandidate, MockFeedback, SalaryResult, TrackerStatus } from '../../api';
+import type { SalaryResult, TrackerStatus } from '../../api';
 import { PixelButton } from '../../pixel/ui/PixelButton';
-import { PixelMeter } from '../../pixel/ui/PixelMeter';
-import { PixelTag } from '../../pixel/ui/PixelTag';
-import { PixelTextarea } from '../../pixel/ui/PixelTextarea';
 
 const fmt = (n: number | null, cur: string): string =>
   n == null ? '' : new Intl.NumberFormat('en', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
-
-const realList = (xs: string[]): string[] => xs.filter((x) => !/^none( stated)?$/i.test(x.trim()));
 
 function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string; reload(): void } {
   const [data, setData] = useState<T | null>(null);
@@ -25,31 +19,6 @@ function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; e
   return { data, error, reload: () => setN((x) => x + 1) };
 }
 
-export function ProfileCard({ profile, networkOptIn, onNetwork }: { profile: CandidateProfile; networkOptIn: boolean; onNetwork(v: boolean): void }) {
-  const dealbreakers = realList(profile.dealbreakers);
-  return (
-    <div className="stack">
-      <PixelMeter label="Profile" value={Math.round(profile.completeness * 100)} tone="gold" />
-      {profile.headline ? <p><strong>{profile.headline}</strong></p> : <p className="muted">Talk to Humpty and your profile builds itself here.</p>}
-      {profile.summary && <p className="small">{profile.summary}</p>}
-      <div className="chips">
-        {profile.skills.map((s) => <PixelTag key={s} tone="info">{s}</PixelTag>)}
-      </div>
-      <dl className="small" style={{ margin: 0 }}>
-        {profile.yearsExperience > 0 && <><dt className="muted">Experience</dt><dd>{profile.yearsExperience} years · {profile.seniority}</dd></>}
-        {profile.location && <><dt className="muted">Where</dt><dd>{profile.location} · {profile.remotePref}</dd></>}
-        {profile.salaryMin != null && <><dt className="muted">Pay</dt><dd>{fmt(profile.salaryMin, profile.currency)}{profile.salaryMax ? ` – ${fmt(profile.salaryMax, profile.currency)}` : '+'}</dd></>}
-        {profile.goals.length > 0 && <><dt className="muted">Wants</dt><dd>{profile.goals.join('; ')}</dd></>}
-        {dealbreakers.length > 0 && <><dt className="muted">Dealbreakers</dt><dd>{dealbreakers.join('; ')}</dd></>}
-      </dl>
-      <label className="row small">
-        <input type="checkbox" checked={networkOptIn} onChange={(e) => onNetwork(e.target.checked)} />
-        Let hiring agents find me (you still approve every intro)
-      </label>
-    </div>
-  );
-}
-
 const COLUMNS: Array<{ s: TrackerStatus; label: string }> = [
   { s: 'saved', label: 'Saved' }, { s: 'applied', label: 'Applied' }, { s: 'interviewing', label: 'Interviewing' }, { s: 'offer', label: 'Offer' }, { s: 'rejected', label: 'Rejected' },
 ];
@@ -58,7 +27,7 @@ export function TrackerTab({ refreshKey }: { refreshKey: number }) {
   const { data, error, reload } = useAsync(() => api.humpty.tracker(), [refreshKey]);
   if (error) return <p className="err" role="alert">{error}</p>;
   if (!data) return <p className="muted">Loading…</p>;
-  if (data.items.length === 0) return <p className="empty">Nothing tracked yet. Press Track on a match.</p>;
+  if (data.items.length === 0) return <p className="empty">Nothing tracked yet. Open a role in Explore and press Track role; it will appear here so you can move it through Applied, Interviewing and Offer.</p>;
   return (
     <div className="board">
       {COLUMNS.map((c) => (
@@ -76,82 +45,6 @@ export function TrackerTab({ refreshKey }: { refreshKey: number }) {
           ))}
         </section>
       ))}
-    </div>
-  );
-}
-
-export function IntrosTab({ refreshKey }: { refreshKey: number }) {
-  const { data, error, reload } = useAsync(() => api.humpty.intros(), [refreshKey]);
-  const [busy, setBusy] = useState('');
-  const decide = async (i: IntroForCandidate, accept: boolean) => {
-    setBusy(i.id);
-    try { await api.humpty.decideIntro(i.id, accept); reload(); } finally { setBusy(''); }
-  };
-  // poll so a freshly requested intro shows up without a manual refresh
-  useEffect(() => { const t = setInterval(reload, 5000); return () => clearInterval(t); }, [reload]);
-  if (error) return <p className="err" role="alert">{error}</p>;
-  if (!data) return <p className="muted">Loading…</p>;
-  if (data.intros.length === 0) return <p className="empty">No introduction requests. Opt in on the Chat tab so hiring agents can find you.</p>;
-  return (
-    <ul className="list">
-      {data.intros.map((i) => (
-        <li key={i.id} className="card">
-          <div className="card__head">
-            <h4>{i.role ? `${i.role.title} at ${i.role.company}` : 'Introduction request'}</h4>
-            <PixelTag tone={i.status === 'accepted' ? 'good' : i.status === 'declined' ? 'bad' : 'warn'}>{i.status}</PixelTag>
-          </div>
-          <p className="small">{i.pitch}</p>
-          {i.status === 'requested' && (
-            <div className="row">
-              <PixelButton size="sm" loading={busy === i.id} onClick={() => void decide(i, true)}>Yes, introduce me</PixelButton>
-              <PixelButton size="sm" variant="secondary" disabled={busy === i.id} onClick={() => void decide(i, false)}>No thanks</PixelButton>
-            </div>
-          )}
-          {i.status === 'accepted' && <p className="small muted">Your contact details were shared. Check the Outbox.</p>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function MockTab() {
-  const [n, setN] = useState(0);
-  const [q, setQ] = useState<{ question: string; job: { title: string; company: string } | null } | null>(null);
-  const [answer, setAnswer] = useState('');
-  const [fb, setFb] = useState<MockFeedback | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-
-  const next = useCallback(async (k: number) => {
-    setErr(''); setFb(null); setAnswer('');
-    try { setQ(await api.humpty.mockQuestion(undefined, k)); setN(k); } catch (e) { setErr((e as Error).message); }
-  }, []);
-  useEffect(() => { void next(0); }, [next]);
-
-  const submit = async () => {
-    if (!q || !answer.trim()) return;
-    setBusy(true);
-    try { setFb(await api.humpty.mockFeedback(q.question, answer)); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  };
-
-  return (
-    <div className="stack">
-      {err && <p className="err" role="alert">{err}</p>}
-      {q && <div className="card"><h4>Question {n + 1}{q.job ? ` · ${q.job.title}` : ''}</h4><p>{q.question}</p></div>}
-      <PixelTextarea label="Your answer" value={answer} onChange={(e) => setAnswer(e.target.value)} rows={6} maxLength={4000} hint="Tip: situation, what you did, the result, with numbers." />
-      <div className="row">
-        <PixelButton loading={busy} onClick={() => void submit()} disabled={!answer.trim()}>Get feedback</PixelButton>
-        <PixelButton variant="secondary" onClick={() => void next(n + 1)}>Next question</PixelButton>
-      </div>
-      {fb && (
-        <div className="card">
-          <PixelMeter label="Answer strength" value={fb.score} tone={fb.score >= 70 ? 'good' : fb.score >= 45 ? 'gold' : 'bad'} />
-          <h4>Strengths</h4><ul className="reasons">{fb.strengths.map((s) => <li key={s}>{s}</li>)}</ul>
-          <h4>Improve</h4><ul className="reasons">{fb.improvements.map((s) => <li key={s} className="gap">{s}</li>)}</ul>
-          <p className="small"><strong>Tip:</strong> {fb.tip}</p>
-          <PixelTag tone="neutral">{fb.engine === 'llm' ? 'model feedback' : 'rule-based feedback'}</PixelTag>
-        </div>
-      )}
     </div>
   );
 }
