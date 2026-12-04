@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { PixelWorld, Sprite } from '../pixel';
 import { PixelButton } from '../pixel/ui/PixelButton';
+import { api } from '../api';
 import { useAuth } from '../auth';
 import { SafeBoundary } from './SafeBoundary';
 
@@ -11,7 +12,7 @@ function sceneFor(path: string): 'meadow' | 'office' | 'night' {
 }
 
 export function Layout() {
-  const { user, logout } = useAuth();
+  const { user, logout, refresh } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
   const scene = sceneFor(loc.pathname);
@@ -31,6 +32,7 @@ export function Layout() {
           {user?.role === 'candidate' && <NavLink to="/humpty">Humpty</NavLink>}
           {user?.role === 'company' && <NavLink to="/dumpty">Dumpty</NavLink>}
           {user && <NavLink to="/outbox">Outbox</NavLink>}
+          {user && <NavLink to="/account">Account</NavLink>}
           <NavLink to="/docs">How it works</NavLink>
         </nav>
         <div className="app-user">
@@ -47,6 +49,12 @@ export function Layout() {
           )}
         </div>
       </header>
+      {user && user.verified === false && (
+        <div className="notice" role="status">
+          <span>Confirm your email to be introduced to people. We sent a link to {user.email}.</span>
+          <PixelButton size="sm" variant="secondary" onClick={() => void api.resendVerification().then(() => refresh()).catch(() => undefined)}>Resend</PixelButton>
+        </div>
+      )}
       <main id="main" className="app-main">
         <Outlet />
       </main>

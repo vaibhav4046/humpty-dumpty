@@ -59,7 +59,9 @@ export function SettingsTab({ roleId, blind, onBlind }: { roleId: string; blind:
   const [excl, setExcl] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [listed, setListed] = useState(false);
 
+  useEffect(() => { api.dumpty.role(roleId).then((r) => setListed(!!r.role.listed)).catch(() => undefined); }, [roleId]);
   useEffect(() => { api.dumpty.fairness(roleId).then(setFair).catch(() => undefined); }, [roleId, blind]);
   const loadHooks = () => api.dumpty.webhooks().then((r) => setHooks(r.webhooks)).catch(() => undefined);
   useEffect(() => { void loadHooks(); }, []);
@@ -71,6 +73,11 @@ export function SettingsTab({ roleId, blind, onBlind }: { roleId: string; blind:
       <label className="row">
         <input type="checkbox" checked={blind} onChange={(e) => void wrap(async () => { await api.dumpty.setBlind(roleId, e.target.checked); onBlind(e.target.checked); })} />
         Blind mode: hide names while screening
+      </label>
+
+      <label className="row">
+        <input type="checkbox" checked={listed} onChange={(e) => void wrap(async () => { const r = await api.dumpty.setListed(roleId, e.target.checked); setListed(r.listed); setMsg(r.listed ? 'Listed: candidates see this role on Humpty and can apply.' : 'Unlisted.'); })} />
+        List this role on Humpty&apos;s job board (candidates see the summary and pitch, never your criteria)
       </label>
 
       <div className="card">

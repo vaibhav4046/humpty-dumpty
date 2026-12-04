@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
@@ -9,6 +9,7 @@ import { Sprite } from '../pixel';
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { user, login, signup } = useAuth();
   const nav = useNavigate();
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [params] = useSearchParams();
   const [role, setRole] = useState<'candidate' | 'company'>(params.get('role') === 'company' ? 'company' : 'candidate');
   const [email, setEmail] = useState('');
@@ -51,10 +52,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           {mode === 'signup' && <PixelInput label="Name" value={name} onChange={(e) => setName(e.target.value)} required minLength={1} maxLength={80} autoComplete="name" />}
           <PixelInput label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
           <PixelInput label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} hint={mode === 'signup' ? 'At least 8 characters.' : undefined} />
+          {notice && <p role="status" className="small">{notice}</p>}
           {error && <p className="err" role="alert">{error}</p>}
           <PixelButton type="submit" loading={busy}>{mode === 'login' ? 'Log in' : 'Create account'}</PixelButton>
           <p className="small muted">
-            {mode === 'login' ? <>New here? <Link to="/signup">Create an account</Link></> : <>Have an account? <Link to="/login">Log in</Link></>}
+            {mode === 'login' ? <>New here? <Link to="/signup">Create an account</Link> · <Link to="/forgot">Forgot password?</Link></> : <>Have an account? <Link to="/login">Log in</Link></>}
           </p>
         </form>
       </PixelPanel>

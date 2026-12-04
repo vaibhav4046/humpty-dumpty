@@ -28,6 +28,11 @@ For better conversation, run [Ollama](https://ollama.com) with a small model (de
 | `HD_LIVE_JOBS` | on | pull public Remotive / Arbeitnow job feeds at start and every `HD_JOBSCAN_HOURS` (24); set `off` to stay offline |
 | `HD_HOST` | 127.0.0.1 | bind address; use `0.0.0.0` behind a reverse proxy or in a container |
 | `HD_DATA_DIR` | `./data` | SQLite location |
+| `HD_SMTP_URL` / `HD_MAIL_FROM` | empty | real email (`smtps://user:pass@host:465` or `smtp://...:587`); empty keeps emails in the in-app outbox |
+| `HD_PUBLIC_URL` | `http://localhost:8787` | base URL used in emailed links |
+| `HD_TRUST_PROXY` | `off` | `on` only behind your own reverse proxy (client IP, secure cookies, HSTS) |
+| `HD_BOARDS` | empty | public company boards to ingest, e.g. `greenhouse:gitlab,lever:spotify,ashby:ramp` |
+| `HD_BACKUP_HOURS` | `0` | automatic SQLite backups to `data/backups` (0 = off; `npm run backup -w server` any time) |
 
 ## What you get
 
@@ -39,7 +44,14 @@ For better conversation, run [Ollama](https://ollama.com) with a small model (de
 
 **Dumpty (hiring):** brief by conversation or pasted job description; editable criteria (must-have, weight) with version history and restore; shortlist with Excellent / Strong / Good / Partial fit and evidence per criterion; save / pass teaches the ranking; consent-based intro requests; pipeline board; blind mode; fairness check; exclusion list; email digest; HMAC-signed webhooks.
 
-**Shared:** a local outbox that shows every email the agents would send (nothing is sent).
+**Ready to host (new):** see [docs/DEPLOY.md](docs/DEPLOY.md).
+- **Real email** through a dependency-free SMTP client (TLS, STARTTLS, auth) with a retrying outbox. Without SMTP every email stays in the in-app outbox.
+- **Accounts:** password reset by emailed one-time link, email confirmation (required to list roles or contact people once SMTP is on), data export as JSON, hard account deletion.
+- **Employers can list a role** on the candidate job board from Dumpty's settings. Candidates see only the summary and pitch (never criteria, signals or anti-signals) and can apply with Humpty. Applying is the consent, so the employer then receives the profile summary and contact.
+- **Real jobs:** Remotive, Arbeitnow and Jobicy feeds plus company boards you name (Greenhouse, Lever, Ashby), loaded at start so a fresh install is not empty. Postings that leave a feed are removed.
+- **Operations:** Dockerfile and compose file, online backups, GitHub Actions CI, trusted-proxy handling for rate limits.
+
+**Shared:** an in-app outbox showing every email the agents write and whether it stayed local or was delivered.
 
 ## How it works
 
@@ -80,5 +92,7 @@ Inspected: the public marketing pages and docs, public JS chunks of the marketin
 - Visa detection is wording-based (regex over the posting). "Visa not mentioned" is the honest default; always confirm with the employer. No company funding or growth data is shown because there is no source for it here.
 - Voice needs a browser with microphone permission. Whisper and Kokoro download model weights on first use.
 - Not load-tested; single-process SQLite.
+- SMTP delivery is tested against a local fake server only, not a real provider. The Dockerfile, compose file and CI workflow were written without being run (no Docker here, not pushed). See the verified / not verified list in [docs/DEPLOY.md](docs/DEPLOY.md).
+- Switching people over is a distribution problem code cannot solve: it needs a hosted instance, a model behind it, real employers posting roles and people who hear about it.
 
 MIT licensed.

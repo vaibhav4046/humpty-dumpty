@@ -108,3 +108,5 @@
 .px-input-inline:focus { outline: 3px solid var(--px-focus); }
 .steps h3 { font-size: 1em; margin: 0 0 6px; }
 .prose h1 { font-size: 1.5em; margin: 0 0 0.6em; }
+
+.notice { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 8px 16px; background: var(--px-ivory); color: var(--px-ink); border-bottom: 2px solid var(--px-ink); font-size: var(--text-sm); }

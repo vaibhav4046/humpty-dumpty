@@ -9,6 +9,7 @@ interface AuthState {
   login(email: string, password: string): Promise<User>;
   signup(b: { email: string; name: string; password: string; role: 'candidate' | 'company' }): Promise<User>;
   logout(): Promise<void>;
+  refresh(): Promise<void>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -38,7 +39,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, signup, logout }), [user, loading, login, signup, logout]);
+  const refresh = useCallback(async () => {
+    const r = await api.me().catch(() => ({ user: null }));
+    setUser(r.user);
+  }, []);
+
+  const value = useMemo(() => ({ user, loading, login, signup, logout, refresh }), [user, loading, login, signup, logout, refresh]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

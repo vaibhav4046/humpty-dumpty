@@ -7,6 +7,7 @@ import { HumptyApp } from './pages/HumptyApp';
 import { DumptyApp } from './pages/DumptyApp';
 import { OutboxPage } from './pages/OutboxPage';
 import { DocsPage } from './pages/DocsPage';
+import { AccountPage, ForgotPage, ResetPage, VerifyPage } from './pages/AccountPages';
 
 function Guard({ role }: { role?: 'candidate' | 'company' }) {
   const { user, loading } = useAuth();
@@ -25,6 +26,9 @@ export function App() {
         <Route path="login" element={<AuthPage mode="login" />} />
         <Route path="signup" element={<AuthPage mode="signup" />} />
         <Route path="docs" element={<DocsPage />} />
+        <Route path="forgot" element={<ForgotPage />} />
+        <Route path="reset" element={<ResetPage />} />
+        <Route path="verify" element={<VerifyPage />} />
         <Route element={<Guard role="candidate" />}>
           <Route path="humpty/*" element={<HumptyApp />} />
         </Route>
@@ -33,6 +37,7 @@ export function App() {
         </Route>
         <Route element={<Guard />}>
           <Route path="outbox" element={<OutboxPage />} />
+          <Route path="account" element={<AccountPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

@@ -5,7 +5,7 @@ import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { PixelButton } from '../pixel/ui/PixelButton';
 
-/** Emails are never sent anywhere: this is the local outbox, so you can see every message the agents would send. */
+/** Every email the agents write. With SMTP configured they are also delivered; without it they stay here. */
 export function OutboxPage() {
   const [emails, setEmails] = useState<OutboxEmail[] | null>(null);
   const [err, setErr] = useState('');
@@ -15,7 +15,7 @@ export function OutboxPage() {
   return (
     <PixelPanel title="Outbox" tone="glass">
       <div className="row row--between">
-        <p className="muted small">Nothing leaves this machine. This is every email the agents would have sent you.</p>
+        <p className="muted small">Every email the agents write for you. Status shows whether it stayed here or was delivered.</p>
         <PixelButton size="sm" variant="secondary" onClick={() => void load()}>Refresh</PixelButton>
       </div>
       {err && <p className="err" role="alert">{err}</p>}
@@ -24,7 +24,7 @@ export function OutboxPage() {
         <article key={m.id} className="email">
           <div className="row row--between">
             <strong>{m.subject}</strong>
-            <PixelTag tone={m.kind === 'intro' ? 'good' : m.kind === 'decline' ? 'warn' : 'info'}>{m.kind}</PixelTag>
+            <span className="row"><PixelTag tone={m.status === 'sent' ? 'good' : m.status === 'failed' ? 'bad' : m.status === 'pending' ? 'warn' : 'neutral'}>{m.status === 'local' || !m.status ? 'kept here' : m.status}</PixelTag><PixelTag tone={m.kind === 'intro' ? 'good' : m.kind === 'decline' ? 'warn' : 'info'}>{m.kind}</PixelTag></span>
           </div>
           <div className="small muted">to {m.to} · {new Date(m.createdAt).toLocaleString()}</div>
           <pre>{m.body}</pre>

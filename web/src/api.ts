@@ -62,6 +62,7 @@ export interface Health {
   ok: boolean;
   llm: { provider: string; model: string; available: boolean; note: string };
   embeddings: { model: string; available: boolean | null };
+  mail?: { delivery: 'smtp' | 'local-outbox' };
   jobs: number;
   candidates: number;
 }
@@ -109,6 +110,11 @@ export const api = {
   signup: (b: { email: string; name: string; password: string; role: 'candidate' | 'company' }) => post<{ user: User }>('/api/auth/signup', b),
   login: (b: { email: string; password: string }) => post<{ user: User }>('/api/auth/login', b),
   logout: () => post<{ ok: true }>('/api/auth/logout'),
+  forgot: (email: string) => post<{ ok: true; message: string }>('/api/auth/forgot', { email }),
+  reset: (token: string, password: string) => post<{ ok: true }>('/api/auth/reset', { token, password }),
+  verify: (token: string) => post<{ ok: true }>('/api/auth/verify', { token }),
+  resendVerification: () => post<{ ok: true; already?: boolean }>('/api/auth/resend-verification'),
+  deleteAccount: (password: string) => request<{ ok: true }>('DELETE', '/api/me', { password }),
   outbox: () => get<{ emails: OutboxEmail[] }>('/api/outbox'),
   scanJobs: () => post<{ results: Array<{ source: string; fetched: number; added: number; error?: string }> }>('/api/jobs/scan'),
 
@@ -132,6 +138,7 @@ export const api = {
     home: () => get<HomeData>('/api/humpty/home'),
     feed: () => get<{ ready: boolean; top: FeedItem[]; recent: FeedItem[]; unseen: number; hiddenForVisa: number; needsSponsorship: boolean | null }>('/api/humpty/feed'),
     job: (id: string) => get<{ item: FeedItem; similar: Array<{ id: string; title: string; location: string }> }>(`/api/humpty/jobs/${id}`),
+    interest: (id: string) => post<{ status: 'requested' | 'accepted' | 'declined'; company: string }>(`/api/humpty/jobs/${id}/interest`),
     markSeen: (id: string) => post<{ ok: true }>(`/api/humpty/jobs/${id}/seen`),
     companies: () => get<{ companies: CompanyCard[]; ready: boolean }>('/api/humpty/companies'),
   },
@@ -142,6 +149,7 @@ export const api = {
     role: (id: string) => get<{ role: RoleWithMeta }>(`/api/dumpty/roles/${id}`),
     history: (id: string) => get<{ messages: ChatMessage[]; role: RoleWithMeta }>(`/api/dumpty/roles/${id}/history`),
     setBlind: (id: string, blind: boolean) => request<{ blind: boolean }>('PATCH', `/api/dumpty/roles/${id}`, { blind }),
+    setListed: (id: string, listed: boolean) => request<{ blind: boolean; listed: boolean }>('PATCH', `/api/dumpty/roles/${id}`, { listed }),
     saveBrief: (id: string, b: Partial<HiringBrief>) => put<{ brief: HiringBrief; version: number }>(`/api/dumpty/roles/${id}/brief`, b),
     versions: (id: string) => get<{ versions: Array<{ version: number; createdAt: string; brief: HiringBrief }> }>(`/api/dumpty/roles/${id}/brief/versions`),
     restore: (id: string, version: number) => post<{ brief: HiringBrief; version: number }>(`/api/dumpty/roles/${id}/brief/restore`, { version }),

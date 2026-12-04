@@ -1,0 +1,28 @@
+# docker compose up -d --build   then open http://localhost:8787
+# Put it behind a TLS reverse proxy for real use (see docs/DEPLOY.md) and set HD_PUBLIC_URL + HD_TRUST_PROXY.
+services:
+  humpty-dumpty:
+    build: .
+    ports:
+      - "8787:8787"
+    volumes:
+      - hd-data:/data
+    restart: unless-stopped
+    environment:
+      HD_PUBLIC_URL: ${HD_PUBLIC_URL:-http://localhost:8787}
+      HD_TRUST_PROXY: ${HD_TRUST_PROXY:-off}
+      # Brain: off = built-in rules-based interviewer. openai = any OpenAI-compatible server (hosted or local).
+      HD_LLM: ${HD_LLM:-off}
+      HD_LLM_URL: ${HD_LLM_URL:-}
+      HD_LLM_MODEL: ${HD_LLM_MODEL:-}
+      HD_LLM_KEY: ${HD_LLM_KEY:-}
+      # Real email. Leave empty to keep emails in the in-app outbox.
+      HD_SMTP_URL: ${HD_SMTP_URL:-}
+      HD_MAIL_FROM: ${HD_MAIL_FROM:-Humpty & Dumpty <no-reply@localhost>}
+      # Real jobs from public company boards, e.g. greenhouse:gitlab,lever:spotify,ashby:ramp
+      HD_BOARDS: ${HD_BOARDS:-}
+      HD_BACKUP_HOURS: ${HD_BACKUP_HOURS:-24}
+      HD_EMBED: ${HD_EMBED:-off}
+
+volumes:
+  hd-data:

@@ -16,6 +16,13 @@ type Feed = Awaited<ReturnType<typeof api.humpty.feed>>;
 function Detail({ id, onClose, onPass, onTrack, onOpen }: { id: string; onClose(): void; onPass(id: string): void; onTrack(id: string): void; onOpen(id: string): void }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof api.humpty.job>> | null>(null);
   const [error, setError] = useState('');
+  const [apply, setApply] = useState<'idle' | 'busy' | 'done'>('idle');
+  const [applyError, setApplyError] = useState('');
+  useEffect(() => { setApply('idle'); setApplyError(''); }, [id]);
+  const sendInterest = () => {
+    setApply('busy'); setApplyError('');
+    api.humpty.interest(id).then(() => setApply('done')).catch((e: Error) => { setApply('idle'); setApplyError(e.message); });
+  };
   useEffect(() => {
     let alive = true;
     setData(null); setError('');
@@ -27,6 +34,7 @@ function Detail({ id, onClose, onPass, onTrack, onOpen }: { id: string; onClose(
   const { item, similar } = data;
   const j = item.job;
   const url = safeHttpUrl(j.url);
+  const direct = j.source === 'company';
   return (
     <article aria-label={`${j.title} at ${j.company}`} className="stack">
       <div className="card__head">
@@ -49,8 +57,10 @@ function Detail({ id, onClose, onPass, onTrack, onOpen }: { id: string; onClose(
       <dl className="xp__facts">
         {item.salary && <><dt>Pay</dt><dd>{formatRange(item.salary.min, item.salary.max, item.salary.currency)}{item.salary.estimated ? ` (estimate from ${item.salary.n} similar postings, not stated by the employer)` : ''}</dd></>}
         <dt>Level</dt><dd>{j.seniority}</dd>
-        <dt>Source</dt><dd>{j.source}</dd>
+        <dt>Source</dt><dd>{direct ? 'listed directly by the employer' : j.source.replace(':', ' · ')}</dd>
       </dl>
+      {direct && apply !== 'done' && <p className="small muted">Applying shares your Humpty profile summary and your email with {j.company}. Nothing is sent until you press the button.</p>}
+      {applyError && <p className="err" role="alert">{applyError}</p>}
       <div className="chips">{j.skills.map((s) => <PixelTag key={s} tone="info">{s}</PixelTag>)}</div>
       <div className="xp__desc">{j.description}</div>
       {similar.length > 0 && (
@@ -62,6 +72,9 @@ function Detail({ id, onClose, onPass, onTrack, onOpen }: { id: string; onClose(
       <div className="row">
         <PixelButton variant="secondary" onClick={() => onPass(j.id)}>Pass</PixelButton>
         {item.tracked ? <PixelTag tone="good">tracked</PixelTag> : <PixelButton onClick={() => onTrack(j.id)}>Track role</PixelButton>}
+        {direct && (apply === 'done'
+          ? <PixelTag tone="good">applied: {j.company} has your summary and contact</PixelTag>
+          : <PixelButton onClick={sendInterest} loading={apply === 'busy'}>Apply with Humpty</PixelButton>)}
         {url && <a className="small right" href={url} target="_blank" rel="noopener noreferrer">open posting</a>}
       </div>
     </article>
