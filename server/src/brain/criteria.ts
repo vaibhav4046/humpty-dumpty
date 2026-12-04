@@ -14,6 +14,16 @@ const NOT_CRITERION = /\b(?:benefits?|pension|holiday|perks|salary|equity|apply|
 const ROLE_NOUN = /^(?!.*\b(?:led|managed|mentored|built|scaled|shipped|designed|ran|owned|coached)\b)(?:(?:a|an|the|our)\s+)?(?:[a-z/&-]+\s+){0,3}(?:engineers?|developers?|designers?|managers?|scientists?|analysts?|architects?|marketers?|directors?|specialists?|recruiters?|leads?|candidates?|people|hires?)$/i;
 const LEVEL_ONLY = /^(?:senior|junior|staff|principal|lead|mid(?:-level)?|experienced|founding)$/i;
 
+const PAY_ATOM = /(?:[£$€]\s*\d|\b\d[\d,.]*\s*k\b|\b(?:up to|salary|paying|pays?|budget|ote)\b.*\d|\b\d[\d,]{4,}\b)/i;
+const WHERE_WORDS = /\b(?:remote|hybrid|on-?site|onsite|uk|us|usa|eu|europe|emea|anywhere|office|based|in|or|and|either|the|from|within|city|timezones?|only)\b|[\s,/&.-]/gi;
+/** pay and place are brief fields, not requirements: they must never become a must-have that caps every candidate */
+function isPayOrPlace(atom: string): boolean {
+  if (PAY_ATOM.test(atom)) return true;
+  let left = atom;
+  for (const c of extractLocations(atom)) left = left.replace(new RegExp(c, 'i'), '');
+  return extractLocations(atom).length > 0 || /\b(?:remote|hybrid)\b/i.test(atom) ? left.replace(WHERE_WORDS, '') === '' : false;
+}
+
 const skillLike = (x: string): boolean => x.split(/\s+/).length <= 3 && extractSkills(x).length > 0;
 
 /** "TypeScript and React" -> two; "design and build APIs" stays one */
@@ -53,7 +63,7 @@ function atoms(segment: string): string[] {
   for (const chunk of seg.split(/\s*,\s*(?:and\s+|or\s+)?/i)) {
     for (const piece of splitAnd(chunk)) {
       const p = stripLeadIn(piece).replace(/[.;,]+$/, '').trim();
-      if (p.length < 2 || (p.length < 3 && !skillLike(p)) || ROLE_NOUN.test(p) || LEVEL_ONLY.test(p)) continue;
+      if (p.length < 2 || (p.length < 3 && !skillLike(p)) || ROLE_NOUN.test(p) || LEVEL_ONLY.test(p) || isPayOrPlace(p)) continue;
       out.push(p);
     }
   }
