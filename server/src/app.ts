@@ -14,11 +14,14 @@ import { getLlmStatus, probeLlm } from './llm.ts';
 import { EMAIL_NOT_CONFIGURED, mailEnabled, mailMode } from './mailer.ts';
 import * as repo from './repo.ts';
 import { accountRoutes, sendVerification } from './routes/account.ts';
+import { candidateRoutes } from './routes/candidate.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
 import { exploreRoutes } from './routes/explore.ts';
 import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
+import { settingsRoutes } from './routes/settings.ts';
 import { supplyRoutes } from './routes/supply.ts';
+import { registrationOpen } from './settings.ts';
 import { HttpError, body } from './routes/util.ts';
 import { runAllDigests } from './services.ts';
 
@@ -67,6 +70,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.post('/api/auth/signup', async (c) => {
     if (!rateLimit(`signup:${clientIp(c)}`, 20, 3600_000)) throw new HttpError(429, 'too many sign-ups, try later');
     const b = await body(c, signup);
+    if (!registrationOpen(db)) throw new HttpError(403, 'sign-ups are closed on this server');
     if (db.get('SELECT 1 FROM users WHERE email = ?', b.email.toLowerCase())) throw new HttpError(409, 'that email already has an account');
     const user = createUser(db, b.email, b.name.trim(), b.role as Role, b.password);
     if (b.role === 'candidate') repo.getOrCreateCandidate(db, user);
@@ -92,11 +96,13 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.get('/api/me', (c) => c.json({ user: userFromRequest(db, c) }));
 
   app.route('/api', accountRoutes(db));
+  app.route('/api/humpty', candidateRoutes(db)); // before humptyRoutes on purpose: its GET /matches and /intros take precedence
   app.route('/api/humpty', humptyRoutes(db));
   app.route('/api/humpty', exploreRoutes(db));
   app.route('/api/dumpty', dumptyRoutes(db));
   app.route('/api/dumpty', hiringRoutes(db));
   app.route('/api', supplyRoutes(db));
+  app.route('/api', settingsRoutes(db));
 
   app.get('/api/outbox', requireUser(db), (c) => c.json({ emails: repo.outboxFor(db, c.get('user').id) }));
 

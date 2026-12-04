@@ -6,7 +6,8 @@ export type Seniority = 'junior' | 'mid' | 'senior' | 'staff' | 'lead';
 export type RemotePref = 'remote' | 'hybrid' | 'onsite' | 'any';
 export type Openness = 'active' | 'passive' | 'not_looking';
 export type FitLabel = 'Excellent' | 'Strong' | 'Good' | 'Partial';
-export type PipelineStage = 'saved' | 'intro_requested' | 'intro_made' | 'archived' | 'hired';
+/** 'withdrawn' = the candidate said yes, then revoked (set only through the candidate's revoke action) */
+export type PipelineStage = 'saved' | 'intro_requested' | 'intro_made' | 'archived' | 'hired' | 'withdrawn';
 
 export interface User {
   id: string;
@@ -42,6 +43,8 @@ export interface CandidateProfile {
   salaryDeclined?: boolean;
   /** work modes the candidate accepts when more than one ("remote or hybrid" => ['remote','hybrid']); remotePref is 'any' then */
   remoteModes?: RemotePref[];
+  /** every area the candidate would work in ("Leeds or Manchester" => ['Leeds','Manchester']); location stays the first/main one */
+  locations?: string[];
   /** CV facts: every role found, education lines and leadership evidence. Never guessed, only read from the text. */
   experience?: Array<{ title: string; company: string; period: string }>;
   education?: string[];
@@ -117,6 +120,19 @@ export interface JobMatch {
   reasons: string[];
   gaps: string[];
   breakdown: MatchBreakdown;
+  /** 'Your fit for this role' (candidate side; the employer side says 'Their fit for you') */
+  fitNote?: string;
+  /** set when a hard rule demoted this role below every list threshold (see docs/API-MATCHING.md) */
+  hidden?: 'seniority' | 'dealbreaker' | 'unrelated';
+  /** how this fit moved since the profile last changed, with a one-line reason; absent when nothing moved */
+  change?: MatchChange;
+}
+
+export interface MatchChange {
+  delta: number;
+  previousScore: number;
+  previousFit: FitLabel;
+  reason: string;
 }
 
 export interface Criterion {
@@ -178,6 +194,17 @@ export interface CandidateMatch {
   source: 'network' | 'seed';
   /** true for fictional seed candidates (same fact as source === 'seed', as an explicit flag) */
   isDemo?: boolean;
+  /** same as fit, named for the UI contract */
+  fitLabel?: FitLabel;
+  /** 'x of y' must-have criteria met */
+  mustHavesMet?: string;
+  topReasons?: string[];
+  gaps?: string[];
+  /** 'Their fit for you' (employer side; the candidate side says 'Your fit for this role') */
+  fitNote?: string;
+  /** true when name / employer are hidden because blind mode is on and no consent exists yet */
+  blind?: boolean;
+  initials?: string;
 }
 
 export interface ChatMessage {
@@ -195,6 +222,8 @@ export interface Role_ {
   briefVersion: number;
   /** true = shown to candidates on Humpty's job board */
   listed?: boolean;
+  /** optional https scheduling link included in the intro email to both sides */
+  schedulingUrl?: string;
   createdAt: string;
 }
 

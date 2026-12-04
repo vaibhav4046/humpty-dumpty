@@ -6,6 +6,7 @@ import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { draftPitch } from './brain/brief.ts';
 import { embed } from './embed.ts';
+import { logSignal, learnedAdjust } from './learn.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
 import { hash32, joinList } from './text.ts';
@@ -82,21 +83,23 @@ export async function requestIntro(db: Db, owner: User, roleId: string, candidat
   return intro;
 }
 
-export async function decideIntro(db: Db, intro: repo.IntroRow, accept: boolean): Promise<void> {
+export async function decideIntro(db: Db, intro: repo.IntroRow, accept: boolean, log = true): Promise<void> {
   if (intro.status !== 'requested') return;
   const role = repo.getRole(db, intro.roleId);
   const cand = repo.getCandidateRecord(db, intro.candidateId);
   if (!role || !cand) return;
   const owner = db.get<{ id: string; email: string; name: string }>('SELECT id, email, name FROM users WHERE id = ?', role.ownerId);
   repo.setIntroStatus(db, intro.id, accept ? 'accepted' : 'declined');
+  if (log && cand.userId) logSignal(db, { userId: cand.userId, kind: accept ? 'intro_accepted' : 'intro_declined', subjectId: intro.roleId });
+  const book = role.schedulingUrl ? `\n\nBook a time: ${role.schedulingUrl}` : '';
   if (accept) {
     repo.setStage(db, intro.roleId, intro.candidateId, 'intro_made');
     if (owner) {
       const contact = cand.email ?? `${cand.name.toLowerCase().replace(/\s+/g, '.')}@demo.invalid (simulated demo candidate)`;
       repo.sendMail(db, owner.id, owner.email, `Introduction: ${cand.name} <> ${role.company}`,
-        `Dumpty here. ${cand.name} said yes.\n\n${cand.profile.headline}\nSkills: ${joinList(cand.profile.skills, 6)}\nContact: ${contact}\n\nFrom here it is yours: book a call and run whatever process works for you.`, 'intro');
+        `Dumpty here. ${cand.name} said yes.\n\n${cand.profile.headline}\nSkills: ${joinList(cand.profile.skills, 6)}\nContact: ${contact}\n\nFrom here it is yours: book a call and run whatever process works for you.${book}`, 'intro');
       if (cand.userId && cand.email) {
-        repo.sendMail(db, cand.userId, cand.email, `You are connected with ${role.company}`, `Humpty here. I have shared your details with ${owner.name} at ${role.company}. Good luck!`, 'intro');
+        repo.sendMail(db, cand.userId, cand.email, `You are connected with ${role.company}`, `Humpty here. I have shared your details with ${owner.name} at ${role.company}. Good luck!${book}`, 'intro');
       }
       void fireWebhooks(db, owner.id, 'intro.accepted', { roleId: intro.roleId, candidateId: intro.candidateId });
     }
@@ -119,7 +122,8 @@ export async function expressInterest(db: Db, user: User, jobId: string): Promis
   if (existing) return { status: existing.status, company: role.company };
   const intro = repo.createIntro(db, role.id, cand.id, 'Applied through Humpty (candidate-initiated).', null);
   repo.setStage(db, role.id, cand.id, 'intro_requested');
-  await decideIntro(db, intro, true);
+  await decideIntro(db, intro, true, false);
+  logSignal(db, { userId: user.id, kind: 'apply', subjectId: jobId });
   return { status: 'accepted', company: role.company };
 }
 
@@ -147,7 +151,7 @@ export async function runCandidateDigest(db: Db, user: User, force = false): Pro
   if (cand.profile.completeness < 0.5) return 0;
   const key = `digest_jobs:${user.id}`;
   const sent = sentSet(db, key);
-  const ms = await matchJobs(cand.profile, repo.allJobs(db), { embed: (t) => embed(db, t), min: 60, limit: 20 });
+  const ms = await matchJobs(cand.profile, repo.allJobs(db), { embed: (t) => embed(db, t), learned: learnedAdjust(db, user.id), min: 60, limit: 20 });
   const fresh = ms.filter((m) => force || !sent.has(m.job.id)).slice(0, 3);
   if (!fresh.length) return 0;
   const lines = fresh.map((m) => `- ${m.job.title} at ${m.job.company} (${m.fit}, ${m.score}%): ${m.reasons[0] ?? ''}`).join('\n');
@@ -194,7 +198,18 @@ export async function searchForRole(db: Db, roleId: string) {
   const fb = repo.feedbackFor(db, roleId);
   const byId = new Map(recs.map((r) => [r.id, r.profile]));
   const feedback = fb.flatMap((f) => { const p = byId.get(f.candidateId); return p ? [{ candidate: p as CandidateProfile, action: f.action }] : []; });
-  return matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), feedback, blind: role.blind, min: 38, limit: 40 });
+  return matchCandidates(role.brief, recs, {
+    embed: (t) => embed(db, t), feedback, blind: role.blind, reveal: consentedIds(db, roleId), exclude: excludedNames(db, roleId), min: 38, limit: 40,
+  });
+}
+
+/** Candidates who said yes (even if they later withdrew, the details were shared): their names may show in blind mode. */
+export function consentedIds(db: Db, roleId: string): Set<string> {
+  return new Set(db.all<{ candidate_id: string }>("SELECT candidate_id FROM intros WHERE role_id = ? AND status IN ('accepted', 'withdrawn')", roleId).map((r) => r.candidate_id));
+}
+
+export function excludedNames(db: Db, roleId: string): Set<string> {
+  return new Set(JSON.parse(db.kvGet(`exclude:${roleId}`) ?? '[]') as string[]);
 }
 
 function percentile(sorted: number[], p: number): number {

@@ -92,3 +92,16 @@ export function visaNote(profile: Pick<CandidateProfile, 'needsSponsorship'>, br
   if (!profile.needsSponsorship) return null;
   return brief.visa ? 'Needs visa sponsorship; this role offers it.' : 'Needs visa sponsorship; this role does not offer it.';
 }
+
+/** Validate an optional scheduling link: https only, no credentials, a real host name. '' clears it. */
+export function checkSchedulingUrl(raw: string): string {
+  const v = raw.trim();
+  if (!v) return '';
+  let u: URL;
+  try { u = new URL(v); } catch { throw new Error('schedulingUrl must be a valid URL'); }
+  if (u.protocol !== 'https:') throw new Error('schedulingUrl must start with https://');
+  if (u.username || u.password) throw new Error('schedulingUrl must not contain a username or password');
+  if (!u.hostname.includes('.') || /^[\d.]+$/.test(u.hostname) || u.hostname.includes(':') || u.hostname.endsWith('.local')) throw new Error('schedulingUrl must use a public host name');
+  if (v.length > 300) throw new Error('schedulingUrl is too long');
+  return u.toString();
+}

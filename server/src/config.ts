@@ -71,6 +71,10 @@ export const config = {
   demoData: env('HD_DEMO_DATA', 'auto') as 'auto' | 'on' | 'off',
   /** hours between automatic database backups; 0 disables */
   backupEveryHours: Number(env('HD_BACKUP_HOURS', '0')),
+  /** Email of the operator who may change instance settings. Empty = the first registered account is the admin. */
+  adminEmail: env('HD_ADMIN_EMAIL', '').trim().toLowerCase(),
+  /** hours between autopilot runs (re-match and notify); 0 disables. Fractions allowed (0.5 = every 30 minutes). */
+  autopilotEveryHours: Number(env('HD_AUTOPILOT_HOURS', '1')),
   cookieName: 'hd_session',
   sessionDays: 14,
 };

@@ -1,6 +1,6 @@
 // Explore feed for candidates: honest salary estimates, visa signals, a one-line "take" per job,
 // company roll-ups and unseen tracking. Pure functions; routes in routes/humpty.ts call these.
-import type { CandidateProfile, Job, JobMatch } from '../../shared/types.ts';
+import type { CandidateProfile, Job, JobMatch, MatchChange } from '../../shared/types.ts';
 
 export type VisaSignal = 'sponsors' | 'no_sponsor' | 'unknown';
 
@@ -86,6 +86,11 @@ export interface FeedItem {
   tracked: boolean;
   unseen: boolean;
   bucket: Bucket;
+  fitNote: string;
+  /** how the fit moved since the profile last changed, with a one-line reason; absent when it did not move */
+  change?: MatchChange;
+  /** present only on hidden roles returned by search with includeHidden */
+  hiddenReason?: NonNullable<JobMatch['hidden']>;
 }
 
 export interface FeedCtx { corpus: Job[]; tracked: Set<string>; seen: Set<string>; needsSponsorship: boolean | undefined; now?: number }
@@ -96,6 +101,7 @@ export function toFeedItem(m: JobMatch, ctx: FeedCtx): FeedItem {
     job: m.job, score: m.score, fit: m.fit, reasons: m.reasons, gaps: m.gaps,
     take: takeLine(m, visa, ctx.needsSponsorship), visa, salary: salaryView(m.job, ctx.corpus),
     tracked: ctx.tracked.has(m.job.id), unseen: !ctx.seen.has(m.job.id), bucket: dayBucket(m.job.postedAt, ctx.now),
+    fitNote: m.fitNote ?? 'Your fit for this role', ...(m.change ? { change: m.change } : {}),
   };
 }
 

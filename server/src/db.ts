@@ -82,6 +82,7 @@ export class Db {
     add('outbox', 'last_error', "TEXT NOT NULL DEFAULT ''");
     add('users', 'verified_at', 'TEXT');
     add('roles', 'listed', 'INTEGER NOT NULL DEFAULT 0');
+    add('roles', 'scheduling_url', "TEXT NOT NULL DEFAULT ''");
     // job supply: provenance, liveness, dedupe (see ingest/) and the board / company / claim registries
     add('jobs', 'first_seen_at', 'TEXT');
     add('jobs', 'last_seen_at', 'TEXT');
@@ -106,7 +107,18 @@ CREATE TABLE IF NOT EXISTS claims (
   method TEXT, created_at TEXT NOT NULL, verified_at TEXT, UNIQUE (company_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs (status, dup_of);
-CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs (dedupe_key);`);
+CREATE INDEX IF NOT EXISTS idx_jobs_dedupe ON jobs (dedupe_key);
+CREATE TABLE IF NOT EXISTS match_scores (
+  user_id TEXT NOT NULL, job_id TEXT NOT NULL, score INTEGER NOT NULL, fit TEXT NOT NULL, sig TEXT NOT NULL,
+  prev_score INTEGER, prev_fit TEXT, PRIMARY KEY (user_id, job_id)
+);
+CREATE TABLE IF NOT EXISTS signals (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, subject_id TEXT NOT NULL, position INTEGER,
+  features TEXT NOT NULL DEFAULT '{}', note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_signals_user ON signals (user_id);
+CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT PRIMARY KEY, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   }
 
   run(sql: string, ...params: Param[]): void {

@@ -1,0 +1,870 @@
+{
+ "_status": "MACHINE-DRAFTED PLACEHOLDER LABELS. Written by an AI engineer from skill, level and place overlap, NOT by a human. The owner must relabel before any number from this file is trusted. All people and companies are fictional.",
+ "_labelScale": "0 = not relevant, 1 = weak or stretch, 2 = good fit, 3 = ideal fit",
+ "jobs": [
+  {
+   "id": "j01",
+   "title": "Senior Backend Engineer",
+   "company": "Cobblestone Bank",
+   "skills": [
+    "Go",
+    "PostgreSQL",
+    "Kafka",
+    "Distributed Systems"
+   ],
+   "seniority": "senior",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 110000,
+   "salaryMax": 140000,
+   "currency": "GBP",
+   "description": "Build the ledger behind a challenger bank."
+  },
+  {
+   "id": "j02",
+   "title": "Backend Engineer, Python",
+   "company": "Wall & Wren",
+   "skills": [
+    "Python",
+    "Django",
+    "PostgreSQL",
+    "Docker",
+    "REST APIs"
+   ],
+   "seniority": "mid",
+   "location": "Leeds",
+   "remote": "hybrid",
+   "salaryMin": 60000,
+   "salaryMax": 80000,
+   "currency": "GBP",
+   "description": "Customer-facing APIs with a friendly team."
+  },
+  {
+   "id": "j03",
+   "title": "Senior Frontend Engineer",
+   "company": "Plaster & Co",
+   "skills": [
+    "TypeScript",
+    "React",
+    "GraphQL",
+    "Testing"
+   ],
+   "seniority": "senior",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 85000,
+   "salaryMax": 110000,
+   "currency": "GBP",
+   "description": "Accessible, fast interfaces for a B2B tool."
+  },
+  {
+   "id": "j04",
+   "title": "Full-Stack Engineer",
+   "company": "Sunnyside Studio",
+   "skills": [
+    "TypeScript",
+    "React",
+    "Node.js",
+    "PostgreSQL"
+   ],
+   "seniority": "mid",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 65000,
+   "salaryMax": 85000,
+   "currency": "GBP",
+   "description": "Small product team, weekly shipping."
+  },
+  {
+   "id": "j05",
+   "title": "Staff Engineer, Frontend Platform",
+   "company": "Horse & Cart",
+   "skills": [
+    "TypeScript",
+    "React",
+    "Performance",
+    "System Design"
+   ],
+   "seniority": "staff",
+   "location": "Remote (US)",
+   "remote": "remote",
+   "salaryMin": 250000,
+   "salaryMax": 320000,
+   "currency": "USD",
+   "description": "Own the design system and build tooling."
+  },
+  {
+   "id": "j06",
+   "title": "Machine Learning Engineer",
+   "company": "Four-Score Vision",
+   "skills": [
+    "Python",
+    "Machine Learning",
+    "MLOps",
+    "AWS"
+   ],
+   "seniority": "senior",
+   "location": "Berlin",
+   "remote": "hybrid",
+   "salaryMin": 90000,
+   "salaryMax": 120000,
+   "currency": "EUR",
+   "description": "Take models from notebook to production."
+  },
+  {
+   "id": "j07",
+   "title": "Applied AI Engineer",
+   "company": "Crumb AI",
+   "skills": [
+    "Python",
+    "LLMs / GenAI",
+    "TypeScript",
+    "NLP"
+   ],
+   "seniority": "mid",
+   "location": "Remote (Europe)",
+   "remote": "remote",
+   "salaryMin": 85000,
+   "salaryMax": 115000,
+   "currency": "EUR",
+   "description": "Retrieval, agents and evals for a note-taking product."
+  },
+  {
+   "id": "j08",
+   "title": "Data Scientist, Growth",
+   "company": "Meadow Mobile",
+   "skills": [
+    "Data Science",
+    "Python",
+    "SQL",
+    "Machine Learning"
+   ],
+   "seniority": "mid",
+   "location": "Amsterdam",
+   "remote": "hybrid",
+   "salaryMin": 70000,
+   "salaryMax": 95000,
+   "currency": "EUR",
+   "description": "Experimentation and lifecycle modelling."
+  },
+  {
+   "id": "j09",
+   "title": "Data Engineer",
+   "company": "Plaster & Co",
+   "skills": [
+    "Data Engineering",
+    "Python",
+    "SQL",
+    "Snowflake",
+    "AWS"
+   ],
+   "seniority": "mid",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 65000,
+   "salaryMax": 85000,
+   "currency": "GBP",
+   "description": "Pipelines and the semantic layer."
+  },
+  {
+   "id": "j10",
+   "title": "Platform Engineer",
+   "company": "Tuffet Cloud",
+   "skills": [
+    "Kubernetes",
+    "Terraform",
+    "AWS",
+    "CI/CD",
+    "Observability"
+   ],
+   "seniority": "senior",
+   "location": "Dublin",
+   "remote": "hybrid",
+   "salaryMin": 90000,
+   "salaryMax": 120000,
+   "currency": "EUR",
+   "description": "Run the paved road for 150 engineers."
+  },
+  {
+   "id": "j11",
+   "title": "DevOps Engineer",
+   "company": "Bobbin & Thread",
+   "skills": [
+    "Docker",
+    "CI/CD",
+    "AWS",
+    "Terraform",
+    "Python"
+   ],
+   "seniority": "mid",
+   "location": "Bristol",
+   "remote": "hybrid",
+   "salaryMin": 55000,
+   "salaryMax": 75000,
+   "currency": "GBP",
+   "description": "Deployment, monitoring and cost for a retail platform."
+  },
+  {
+   "id": "j12",
+   "title": "Site Reliability Engineer",
+   "company": "Spider Web Security",
+   "skills": [
+    "Observability",
+    "Kubernetes",
+    "Go",
+    "Distributed Systems"
+   ],
+   "seniority": "senior",
+   "location": "Remote (EMEA)",
+   "remote": "remote",
+   "salaryMin": 95000,
+   "salaryMax": 130000,
+   "currency": "EUR",
+   "description": "Keep a security product up and fast."
+  },
+  {
+   "id": "j13",
+   "title": "iOS Engineer",
+   "company": "Pocketful of Rye",
+   "skills": [
+    "iOS",
+    "Swift",
+    "Testing",
+    "Performance"
+   ],
+   "seniority": "senior",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 90000,
+   "salaryMax": 120000,
+   "currency": "GBP",
+   "description": "A calm consumer wellness app with 2M users."
+  },
+  {
+   "id": "j14",
+   "title": "Android Engineer",
+   "company": "Pocketful of Rye",
+   "skills": [
+    "Android",
+    "Kotlin",
+    "Testing"
+   ],
+   "seniority": "mid",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 70000,
+   "salaryMax": 95000,
+   "currency": "GBP",
+   "description": "Compose, tiny team, big impact."
+  },
+  {
+   "id": "j15",
+   "title": "Product Manager, Core",
+   "company": "Wall & Wren",
+   "skills": [
+    "Product Management",
+    "User Research",
+    "SQL",
+    "Communication"
+   ],
+   "seniority": "senior",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 100000,
+   "salaryMax": 135000,
+   "currency": "GBP",
+   "description": "Own the roadmap for the daily-use product."
+  },
+  {
+   "id": "j16",
+   "title": "Associate Product Manager",
+   "company": "Meadow Mobile",
+   "skills": [
+    "Product Management",
+    "User Research",
+    "SQL",
+    "Communication"
+   ],
+   "seniority": "junior",
+   "location": "Amsterdam",
+   "remote": "hybrid",
+   "salaryMin": 48000,
+   "salaryMax": 62000,
+   "currency": "EUR",
+   "description": "Rotational programme for first-time PMs."
+  },
+  {
+   "id": "j17",
+   "title": "Senior Product Designer",
+   "company": "Sunnyside Studio",
+   "skills": [
+    "Product Design",
+    "User Research",
+    "Communication"
+   ],
+   "seniority": "senior",
+   "location": "Remote (Europe)",
+   "remote": "remote",
+   "salaryMin": 75000,
+   "salaryMax": 105000,
+   "currency": "EUR",
+   "description": "Shape the product from sketch to polished pixels."
+  },
+  {
+   "id": "j18",
+   "title": "UX Researcher",
+   "company": "Huma Health",
+   "skills": [
+    "User Research",
+    "Product Design",
+    "Communication"
+   ],
+   "seniority": "mid",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 60000,
+   "salaryMax": 80000,
+   "currency": "GBP",
+   "description": "Research with clinicians and patients."
+  },
+  {
+   "id": "j19",
+   "title": "Head of Engineering",
+   "company": "Huma Health",
+   "skills": [
+    "Leadership",
+    "System Design",
+    "Hiring",
+    "AWS"
+   ],
+   "seniority": "lead",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 160000,
+   "salaryMax": 210000,
+   "currency": "GBP",
+   "description": "Scale from 20 to 60 engineers."
+  },
+  {
+   "id": "j20",
+   "title": "Engineering Manager, Platform",
+   "company": "Horse & Cart",
+   "skills": [
+    "Leadership",
+    "Mentoring",
+    "Kubernetes",
+    "AWS",
+    "Hiring"
+   ],
+   "seniority": "lead",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 120000,
+   "salaryMax": 150000,
+   "currency": "GBP",
+   "description": "Manage the team that runs the paved road."
+  },
+  {
+   "id": "j21",
+   "title": "Growth Marketing Manager",
+   "company": "Meadow Mobile",
+   "skills": [
+    "Growth",
+    "Marketing",
+    "SEO"
+   ],
+   "seniority": "mid",
+   "location": "Barcelona",
+   "remote": "hybrid",
+   "salaryMin": 52000,
+   "salaryMax": 72000,
+   "currency": "EUR",
+   "description": "Own acquisition and lifecycle."
+  },
+  {
+   "id": "j22",
+   "title": "Account Executive, Mid-Market",
+   "company": "Wall & Wren",
+   "skills": [
+    "Sales",
+    "Enterprise Sales",
+    "Sales Ops",
+    "Communication"
+   ],
+   "seniority": "mid",
+   "location": "London",
+   "remote": "hybrid",
+   "salaryMin": 70000,
+   "salaryMax": 95000,
+   "currency": "GBP",
+   "description": "Full-cycle quota ownership."
+  },
+  {
+   "id": "j23",
+   "title": "Security Engineer",
+   "company": "Spider Web Security",
+   "skills": [
+    "Security",
+    "Python",
+    "AWS",
+    "Observability"
+   ],
+   "seniority": "senior",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 90000,
+   "salaryMax": 125000,
+   "currency": "GBP",
+   "description": "Threat model and harden a multi-tenant SaaS."
+  },
+  {
+   "id": "j24",
+   "title": "Junior Software Engineer",
+   "company": "Sunnyside Studio",
+   "skills": [
+    "TypeScript",
+    "React",
+    "Node.js",
+    "Testing"
+   ],
+   "seniority": "junior",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 38000,
+   "salaryMax": 50000,
+   "currency": "GBP",
+   "description": "Learn fast with a mentor."
+  },
+  {
+   "id": "j25",
+   "title": "Rust Systems Engineer",
+   "company": "Anvil Datastore",
+   "skills": [
+    "Rust",
+    "Distributed Systems",
+    "Performance",
+    "C++"
+   ],
+   "seniority": "senior",
+   "location": "Remote (Global)",
+   "remote": "remote",
+   "salaryMin": 150000,
+   "salaryMax": 210000,
+   "currency": "USD",
+   "description": "Storage-engine internals."
+  },
+  {
+   "id": "j26",
+   "title": "Customer Success Manager",
+   "company": "Plaster & Co",
+   "skills": [
+    "Customer Success",
+    "Communication",
+    "Sales Ops"
+   ],
+   "seniority": "mid",
+   "location": "Remote (UK)",
+   "remote": "remote",
+   "salaryMin": 48000,
+   "salaryMax": 65000,
+   "currency": "GBP",
+   "description": "Trusted advisor for 30 B2B accounts."
+  }
+ ],
+ "cases": [
+  {
+   "id": "p01",
+   "profile": {
+    "headline": "Go backend engineer in fintech",
+    "currentTitle": "Backend Engineer",
+    "yearsExperience": 7,
+    "seniority": "senior",
+    "skills": [
+     "Go",
+     "PostgreSQL",
+     "Kafka",
+     "Distributed Systems",
+     "Kubernetes"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 110000,
+    "salaryMax": 140000,
+    "currency": "GBP",
+    "goals": [
+     "payments infrastructure"
+    ]
+   },
+   "labels": {
+    "j01": 3,
+    "j12": 2,
+    "j10": 1,
+    "j02": 1,
+    "j25": 1,
+    "j06": 0,
+    "j15": 0,
+    "j03": 0
+   }
+  },
+  {
+   "id": "p02",
+   "profile": {
+    "headline": "Python API developer",
+    "currentTitle": "Backend Developer",
+    "yearsExperience": 4,
+    "seniority": "mid",
+    "skills": [
+     "Python",
+     "Django",
+     "PostgreSQL",
+     "Docker",
+     "REST APIs"
+    ],
+    "location": "Leeds",
+    "remotePref": "hybrid",
+    "salaryMin": 58000,
+    "salaryMax": 75000,
+    "currency": "GBP",
+    "goals": [
+     "customer-facing APIs"
+    ]
+   },
+   "labels": {
+    "j02": 3,
+    "j09": 2,
+    "j11": 2,
+    "j01": 1,
+    "j23": 1,
+    "j04": 1,
+    "j22": 0
+   }
+  },
+  {
+   "id": "p03",
+   "profile": {
+    "headline": "Senior frontend engineer",
+    "currentTitle": "Frontend Engineer",
+    "yearsExperience": 8,
+    "seniority": "senior",
+    "skills": [
+     "TypeScript",
+     "React",
+     "GraphQL",
+     "Testing",
+     "Performance"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 85000,
+    "salaryMax": 110000,
+    "currency": "GBP",
+    "goals": [
+     "design systems"
+    ]
+   },
+   "labels": {
+    "j03": 3,
+    "j05": 2,
+    "j04": 2,
+    "j24": 1,
+    "j07": 1,
+    "j13": 0,
+    "j17": 0
+   }
+  },
+  {
+   "id": "p04",
+   "profile": {
+    "headline": "Full-stack TypeScript developer",
+    "currentTitle": "Full-Stack Developer",
+    "yearsExperience": 4,
+    "seniority": "mid",
+    "skills": [
+     "TypeScript",
+     "React",
+     "Node.js",
+     "PostgreSQL",
+     "Docker"
+    ],
+    "location": "Manchester",
+    "remotePref": "remote",
+    "salaryMin": 60000,
+    "salaryMax": 80000,
+    "currency": "GBP",
+    "goals": [
+     "small product team"
+    ]
+   },
+   "labels": {
+    "j04": 3,
+    "j03": 2,
+    "j24": 1,
+    "j07": 1,
+    "j02": 1,
+    "j21": 0,
+    "j26": 0
+   }
+  },
+  {
+   "id": "p05",
+   "profile": {
+    "headline": "Machine learning engineer",
+    "currentTitle": "ML Engineer",
+    "yearsExperience": 6,
+    "seniority": "senior",
+    "skills": [
+     "Python",
+     "Machine Learning",
+     "MLOps",
+     "AWS",
+     "SQL"
+    ],
+    "location": "Berlin",
+    "remotePref": "hybrid",
+    "salaryMin": 90000,
+    "salaryMax": 120000,
+    "currency": "EUR",
+    "goals": [
+     "production machine learning"
+    ]
+   },
+   "labels": {
+    "j06": 3,
+    "j07": 2,
+    "j08": 2,
+    "j09": 1,
+    "j23": 1,
+    "j01": 0,
+    "j15": 0
+   }
+  },
+  {
+   "id": "p06",
+   "profile": {
+    "headline": "Data scientist, consumer apps",
+    "currentTitle": "Data Scientist",
+    "yearsExperience": 4,
+    "seniority": "mid",
+    "skills": [
+     "Data Science",
+     "Python",
+     "SQL",
+     "Machine Learning",
+     "Communication"
+    ],
+    "location": "Amsterdam",
+    "remotePref": "hybrid",
+    "salaryMin": 70000,
+    "salaryMax": 90000,
+    "currency": "EUR",
+    "goals": [
+     "experimentation"
+    ]
+   },
+   "labels": {
+    "j08": 3,
+    "j09": 2,
+    "j06": 2,
+    "j07": 1,
+    "j15": 1,
+    "j16": 0,
+    "j21": 0
+   }
+  },
+  {
+   "id": "p07",
+   "profile": {
+    "headline": "Platform and DevOps engineer",
+    "currentTitle": "Platform Engineer",
+    "yearsExperience": 7,
+    "seniority": "senior",
+    "skills": [
+     "Kubernetes",
+     "Terraform",
+     "AWS",
+     "CI/CD",
+     "Observability"
+    ],
+    "location": "Dublin",
+    "remotePref": "hybrid",
+    "salaryMin": 90000,
+    "salaryMax": 120000,
+    "currency": "EUR",
+    "goals": [
+     "developer platforms"
+    ]
+   },
+   "labels": {
+    "j10": 3,
+    "j12": 2,
+    "j11": 2,
+    "j23": 1,
+    "j20": 1,
+    "j01": 0,
+    "j13": 0
+   }
+  },
+  {
+   "id": "p08",
+   "profile": {
+    "headline": "Senior iOS developer",
+    "currentTitle": "iOS Developer",
+    "yearsExperience": 8,
+    "seniority": "senior",
+    "skills": [
+     "iOS",
+     "Swift",
+     "Testing",
+     "Performance"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 90000,
+    "salaryMax": 120000,
+    "currency": "GBP",
+    "goals": [
+     "consumer apps"
+    ]
+   },
+   "labels": {
+    "j13": 3,
+    "j14": 2,
+    "j03": 1,
+    "j05": 1,
+    "j24": 0,
+    "j02": 0,
+    "j22": 0
+   }
+  },
+  {
+   "id": "p09",
+   "profile": {
+    "headline": "Senior product manager",
+    "currentTitle": "Product Manager",
+    "yearsExperience": 7,
+    "seniority": "senior",
+    "skills": [
+     "Product Management",
+     "User Research",
+     "SQL",
+     "Communication",
+     "Product Strategy"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 100000,
+    "salaryMax": 130000,
+    "currency": "GBP",
+    "goals": [
+     "own a roadmap"
+    ]
+   },
+   "labels": {
+    "j15": 3,
+    "j16": 1,
+    "j17": 1,
+    "j18": 1,
+    "j20": 0,
+    "j22": 0,
+    "j21": 0
+   }
+  },
+  {
+   "id": "p10",
+   "profile": {
+    "headline": "Senior product designer",
+    "currentTitle": "Product Designer",
+    "yearsExperience": 8,
+    "seniority": "senior",
+    "skills": [
+     "Product Design",
+     "User Research",
+     "Communication",
+     "Brand Design"
+    ],
+    "location": "Lisbon",
+    "remotePref": "remote",
+    "salaryMin": 70000,
+    "salaryMax": 100000,
+    "currency": "EUR",
+    "goals": [
+     "end-to-end design"
+    ]
+   },
+   "labels": {
+    "j17": 3,
+    "j18": 2,
+    "j15": 1,
+    "j03": 1,
+    "j21": 0,
+    "j22": 0,
+    "j26": 0
+   }
+  },
+  {
+   "id": "p11",
+   "profile": {
+    "headline": "Engineering leader",
+    "currentTitle": "Engineering Manager",
+    "yearsExperience": 12,
+    "seniority": "lead",
+    "skills": [
+     "Leadership",
+     "System Design",
+     "Hiring",
+     "AWS",
+     "Mentoring"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 150000,
+    "salaryMax": 200000,
+    "currency": "GBP",
+    "goals": [
+     "scale an engineering team"
+    ]
+   },
+   "labels": {
+    "j19": 3,
+    "j20": 2,
+    "j10": 1,
+    "j12": 1,
+    "j15": 1,
+    "j01": 0,
+    "j24": 0
+   }
+  },
+  {
+   "id": "p12",
+   "profile": {
+    "headline": "Mid-market account executive",
+    "currentTitle": "Account Executive",
+    "yearsExperience": 5,
+    "seniority": "mid",
+    "skills": [
+     "Sales",
+     "Enterprise Sales",
+     "Sales Ops",
+     "Communication"
+    ],
+    "location": "London",
+    "remotePref": "hybrid",
+    "salaryMin": 65000,
+    "salaryMax": 90000,
+    "currency": "GBP",
+    "goals": [
+     "full-cycle sales"
+    ]
+   },
+   "labels": {
+    "j22": 3,
+    "j26": 2,
+    "j21": 1,
+    "j15": 0,
+    "j17": 0,
+    "j02": 0,
+    "j04": 0
+   }
+  }
+ ]
+}

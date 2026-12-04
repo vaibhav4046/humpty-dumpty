@@ -5,8 +5,12 @@ import type { AuthEnv } from '../auth.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
 import { embed } from '../embed.ts';
-import { applyVisaFilter, companyCards, toFeedItem } from '../feed.ts';
+import { pendingIntros } from '../consent.ts';
+import { applyVisaFilter, companyCards, toFeedItem, visaSignal } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
+import { passesFilters, searchQuery, topPay } from '../jobSearch.ts';
+import { learnedAdjust } from '../learn.ts';
+import { rememberShown, withChanges } from '../matchHistory.ts';
 import { matchJobs } from '../matching.ts';
 import * as repo from '../repo.ts';
 import { expressInterest } from '../services.ts';
@@ -25,14 +29,15 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const votes = new Map(db.all<{ job_id: string; vote: number }>('SELECT job_id, vote FROM job_votes WHERE user_id = ?', userId).map((v) => [v.job_id, v.vote]));
     const corpus = repo.allJobs(db);
     const ctx = { corpus, tracked: idSet(db, 'tracker', userId), seen: idSet(db, 'job_seen', userId), needsSponsorship: profile.needsSponsorship };
-    return { profile, votes, corpus, ctx };
+    return { profile, votes, corpus, ctx, learned: learnedAdjust(db, userId) };
   }
 
   r.get('/feed', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus, ctx } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, min: 35, limit: 80 });
-    const live = matches.filter((m: JobMatch) => votes.get(m.job.id) !== -1);
+    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
+    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 35, limit: 80 });
+    const live = withChanges(db, u.id, profile, matches.filter((m: JobMatch) => votes.get(m.job.id) !== -1));
+    rememberShown(db, u.id, live);
     const all = applyVisaFilter(live.map((m) => toFeedItem(m, ctx)), profile);
     const top = all.items.slice(0, 10);
     const recent = [...all.items].sort((a, b) => Date.parse(b.job.postedAt) - Date.parse(a.job.postedAt) || b.score - a.score).slice(0, 40);
@@ -42,14 +47,51 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     });
   });
 
+  /** Keyword search and filters over open roles, with a "why not" count of what the rules hid. See docs/API-MATCHING.md. */
+  r.get('/jobs', async (c) => {
+    const u = c.get('user');
+    const parsed = searchQuery.safeParse(c.req.query());
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues.map((i) => `${i.path.join('.') || 'query'}: ${i.message}`).join('; '));
+    const f = parsed.data;
+    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
+    const currency = f.currency ?? profile.currency;
+    const all = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 0, limit: corpus.length });
+    const matched = all.filter((m) => passesFilters(m.job, f, currency));
+    const hiddenReasons = { visa: 0, dealbreaker: 0, seniority: 0, unrelated: 0, passed: 0, closed: repo.closedJobs(db).filter((j) => passesFilters(j, f, currency)).length };
+    const visible: JobMatch[] = [];
+    const hiddenList: Array<{ m: JobMatch; why: keyof typeof hiddenReasons }> = [];
+    for (const m of matched) {
+      const why = m.hidden === 'dealbreaker' ? 'dealbreaker'
+        : profile.needsSponsorship && visaSignal(m.job) === 'no_sponsor' ? 'visa'
+          : m.hidden === 'seniority' ? 'seniority' : m.hidden === 'unrelated' ? 'unrelated' : votes.get(m.job.id) === -1 ? 'passed' : null;
+      if (why) { hiddenReasons[why]++; hiddenList.push({ m, why }); } else visible.push(m);
+    }
+    const sorters = {
+      match: (a: JobMatch, b: JobMatch) => b.score - a.score || a.job.id.localeCompare(b.job.id),
+      recent: (a: JobMatch, b: JobMatch) => (Date.parse(b.job.postedAt) || 0) - (Date.parse(a.job.postedAt) || 0) || b.score - a.score,
+      pay: (a: JobMatch, b: JobMatch) => (topPay(b.job, currency) ?? -1) - (topPay(a.job, currency) ?? -1) || b.score - a.score,
+    };
+    visible.sort(sorters[f.sort]);
+    const page = withChanges(db, u.id, profile, visible.slice(f.offset, f.offset + f.limit));
+    const unpriced = f.minSalary == null ? undefined : all.filter((m) => passesFilters(m.job, { ...f, minSalary: undefined }, currency) && topPay(m.job, currency) == null).length;
+    return c.json({
+      items: page.map((m) => toFeedItem(m, ctx)), total: visible.length, limit: f.limit, offset: f.offset, sort: f.sort,
+      hiddenCount: hiddenList.length + hiddenReasons.closed, hiddenReasons,
+      ...(unpriced === undefined ? {} : { unpricedExcluded: unpriced }),
+      ...(f.includeHidden ? { hidden: hiddenList.slice(0, 50).map(({ m, why }) => ({ ...toFeedItem(m, ctx), hiddenReason: why })) } : {}),
+      ready: profile.completeness >= 0.4, needsSponsorship: profile.needsSponsorship ?? null,
+    });
+  });
+
   r.get('/jobs/:id', async (c) => {
     const u = c.get('user');
     const job = repo.getJob(db, c.req.param('id'));
     if (!job) throw new HttpError(404, 'job not found');
-    const { profile, votes, corpus, ctx } = await context(u.id, u);
+    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
     // Score against the whole corpus (TF-IDF is relative), so the number matches the list the user clicked from.
-    const m = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
-    if (!m) throw new HttpError(404, 'job not found');
+    const found = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
+    if (!found) throw new HttpError(404, 'job not found');
+    const m = withChanges(db, u.id, profile, [found])[0];
     const item: FeedItem = toFeedItem(m, ctx);
     const similar = corpus.filter((j) => j.company === job.company && j.id !== job.id).slice(0, 5).map((j: Job) => ({ id: j.id, title: j.title, location: j.location }));
     return c.json({ item, similar });
@@ -85,9 +127,11 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
 
   r.get('/home', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus, ctx } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, min: 35, limit: 80 });
-    const items = applyVisaFilter(matches.filter((m) => votes.get(m.job.id) !== -1).map((m) => toFeedItem(m, ctx)), profile).items;
+    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
+    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 35, limit: 80 });
+    const visible = matches.filter((m) => votes.get(m.job.id) !== -1);
+    const items = applyVisaFilter(withChanges(db, u.id, profile, visible).map((m) => toFeedItem(m, ctx)), profile).items;
+    const pending = pendingIntros(db, u.id);
     const tracked = db.all<{ job_id: string; status: string; updated_at: string }>('SELECT job_id, status, updated_at FROM tracker WHERE user_id = ? ORDER BY updated_at DESC LIMIT 3', u.id)
       .flatMap((t) => { const job = repo.getJob(db, t.job_id); return job ? [{ job, status: t.status, updatedAt: t.updated_at }] : []; });
     const scoreById = new Map(matches.map((m) => [m.job.id, m.score]));
@@ -95,6 +139,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
       firstName: u.name.split(/\s+/)[0] ?? u.name, ready: profile.completeness >= 0.4,
       newForYou: items.filter((i) => i.unseen).length, topPicks: items.slice(0, 3), recentlyTracked: tracked,
       topCompanies: companyCards(corpus, scoreById).slice(0, 3), askSponsorship: profile.needsSponsorship === undefined,
+      pendingIntros: pending.length, pendingIntroIds: pending.map((i) => i.id),
     });
   });
 

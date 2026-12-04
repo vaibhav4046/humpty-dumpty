@@ -4,10 +4,12 @@ import { purgeExpired } from './auth.ts';
 import { backupAndUpload, restoreIfMissing } from './backup.ts';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
+import { startAutopilot } from './autopilot.ts';
 import { startJobScanner } from './ingest.ts';
 import { REPROBE_MS, probeLlm, startupWarnings, warmUp } from './llm.ts';
 import { deliverPending, mailMode } from './mailer.ts';
 import { seedDatabase } from './seed.ts';
+import { applyInstanceSettings } from './settings.ts';
 import { processDueIntros, runAllDigests } from './services.ts';
 
 if (config.backupUrl) {
@@ -17,6 +19,7 @@ if (config.backupUrl) {
 `);
 }
 const db = openDb();
+applyInstanceSettings(db); // operator overrides (demo mode, scan cadence, sources) win over the environment
 const seeded = seedDatabase(db);
 const log = (m: string): void => void process.stdout.write(`[hd] ${m}\n`);
 log(`database ready (${seeded.jobs} jobs, ${seeded.candidates} demo candidates added)`);
@@ -43,6 +46,7 @@ if (mailMode() !== 'none') {
   log('mail: email is not configured (no HD_SMTP_URL / HD_MAIL_HTTP_URL), emails stay in the in-app outbox');
 }
 timers.push(setInterval(() => purgeExpired(db), 3600_000));
+timers.push(...startAutopilot(db, log));
 if (config.backupEveryHours > 0) {
   timers.push(setInterval(() => void backupAndUpload(db).then((r) => log(`backup: ${r.file}${r.remote ? (r.remote.ok ? ' (uploaded)' : ` (upload failed: ${r.remote.error})`) : ''}`)).catch((e) => log(`backup failed: ${String(e)}`)), config.backupEveryHours * 3600_000));
 }

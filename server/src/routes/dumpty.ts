@@ -6,7 +6,9 @@ import type { AuthEnv } from '../auth.ts';
 import { dumptyTurn, ensureGreeting } from '../brain/agents.ts';
 import { briefCompleteness } from '../brain/brief.ts';
 import type { Db } from '../db.ts';
-import { embed } from '../embed.ts';
+import { groupBoard, pipelineItems, relevantNote, seenCandidate } from '../consent.ts';
+import { checkSchedulingUrl } from '../hiring.ts';
+import { logSignal } from '../learn.ts';
 import { matchCandidates } from '../matching.ts';
 import * as repo from '../repo.ts';
 import { fireWebhooks, isPublicHttpUrl, requestIntro, runRoleDigest, searchForRole } from '../services.ts';
@@ -46,10 +48,13 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
   r.get('/roles/:id', (c) => c.json({ role: own(c.get('user').id, c.req.param('id')) }));
 
   r.patch('/roles/:id', async (c) => {
-    const b = await body(c, z.object({ blind: z.boolean().optional(), listed: z.boolean().optional() }).refine((x) => x.blind !== undefined || x.listed !== undefined, 'nothing to change'));
+    const b = await body(c, z.object({ blind: z.boolean().optional(), listed: z.boolean().optional(), schedulingUrl: z.string().max(300).nullable().optional() }).refine((x) => x.blind !== undefined || x.listed !== undefined || x.schedulingUrl !== undefined, 'nothing to change'));
     const u = c.get('user');
     const role = own(u.id, c.req.param('id'));
     if (b.blind !== undefined) repo.setRoleBlind(db, role.id, b.blind);
+    if (b.schedulingUrl !== undefined) {
+      try { repo.setRoleSchedulingUrl(db, role.id, checkSchedulingUrl(b.schedulingUrl ?? '')); } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'invalid schedulingUrl'); }
+    }
     if (b.listed !== undefined) {
       if (b.listed) {
         assertVerified(u);
@@ -58,7 +63,7 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
       repo.setRoleListed(db, role.id, b.listed);
     }
     const now = own(u.id, role.id);
-    return c.json({ blind: now.blind, listed: !!now.listed });
+    return c.json({ blind: now.blind, listed: !!now.listed, schedulingUrl: now.schedulingUrl ?? '' });
   });
 
   r.get('/roles/:id/history', async (c) => {
@@ -107,6 +112,8 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     const role = own(c.get('user').id, c.req.param('id') as string);
     const cid = c.req.param('cid') as string;
     if (!repo.getCandidateRecord(db, cid)) throw new HttpError(404, 'candidate not found');
+    const seen = await seenCandidate(db, role.id, cid);
+    logSignal(db, { userId: c.get('user').id, kind: name, subjectId: cid, ...(seen ?? {}), note: relevantNote(b.note, role.brief) });
     repo.addFeedback(db, role.id, cid, name, b.note ?? '');
     repo.setStage(db, role.id, cid, name === 'save' ? 'saved' : 'archived', b.note);
     return c.json({ ok: true });
@@ -119,7 +126,10 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
     own(u.id, c.req.param('id'));
     assertVerified(u);
     try {
-      return c.json({ intro: await requestIntro(db, u, c.req.param('id'), c.req.param('cid')) });
+      const seen = await seenCandidate(db, c.req.param('id'), c.req.param('cid'));
+      const intro = await requestIntro(db, u, c.req.param('id'), c.req.param('cid'));
+      logSignal(db, { userId: u.id, kind: 'intro_requested', subjectId: c.req.param('cid'), ...(seen ?? {}) });
+      return c.json({ intro });
     } catch (e) {
       throw new HttpError(404, e instanceof Error ? e.message : 'failed');
     }
@@ -127,29 +137,36 @@ export function dumptyRoutes(db: Db): Hono<AuthEnv> {
 
   r.get('/roles/:id/pipeline', async (c) => {
     const role = own(c.get('user').id, c.req.param('id'));
-    const entries = repo.pipelineFor(db, role.id);
-    // Candidates who applied directly may not have opted into the network, so look them up by id.
-    const recs = repo.candidatesByIds(db, entries.map((e) => e.candidateId));
-    const cards = await matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), blind: role.blind, min: 0, limit: 200 });
-    const byId = new Map(cards.map((x) => [x.candidateId, x]));
-    return c.json({
-      items: entries.flatMap((e) => { const card = byId.get(e.candidateId); return card ? [{ ...e, candidate: { ...card, stage: e.stage } }] : []; }),
-    });
+    return c.json({ items: await pipelineItems(db, role) });
   });
 
-  r.put('/roles/:id/pipeline/:cid', async (c) => {
-    const b = await body(c, z.object({ stage: z.enum(['saved', 'intro_requested', 'intro_made', 'archived', 'hired']), note: z.string().max(500).optional() }));
+  /** The board grouped by stage, with counts. Names stay hidden in blind mode until the candidate said yes. */
+  r.get('/roles/:id/pipeline/board', async (c) => {
+    const role = own(c.get('user').id, c.req.param('id'));
+    return c.json({ ...groupBoard(await pipelineItems(db, role)), blind: role.blind });
+  });
+
+  const STAGES = ['saved', 'intro_requested', 'intro_made', 'archived', 'hired', 'withdrawn'] as const;
+  const moveStage = async (c: import('hono').Context<AuthEnv>) => {
+    const b = await body(c, z.object({ stage: z.enum(STAGES), note: z.string().max(500).optional() }));
     const u = c.get('user');
-    const role = own(u.id, c.req.param('id'));
-    const cid = c.req.param('cid');
+    const role = own(u.id, c.req.param('id') as string);
+    const cid = c.req.param('cid') as string;
     const cur = repo.pipelineFor(db, role.id).find((e) => e.candidateId === cid);
     if (!cur) throw new HttpError(404, 'not in pipeline');
-    const guarded: PipelineStage[] = ['intro_requested', 'intro_made'];
+    const guarded: PipelineStage[] = ['intro_requested', 'intro_made', 'withdrawn'];
     if (guarded.includes(b.stage) && cur.stage !== b.stage) throw new HttpError(409, 'intro stages change only through the consent flow');
+    if (cur.stage === 'hired' && b.stage === 'saved') throw new HttpError(409, 'a hired candidate cannot move back to saved; archive them instead');
+    if (cur.stage === 'withdrawn' && b.stage !== 'archived' && b.stage !== 'withdrawn') throw new HttpError(409, 'this candidate withdrew; you can only archive them');
     const entry = repo.setStage(db, role.id, cid, b.stage, b.note);
-    if (b.stage === 'hired') void fireWebhooks(db, u.id, 'candidate.hired', { roleId: role.id, candidateId: cid });
-    return c.json({ entry });
-  });
+    if (cur.stage !== b.stage && (b.stage === 'saved' || b.stage === 'archived' || b.stage === 'hired')) {
+      logSignal(db, { userId: u.id, kind: b.stage === 'archived' ? 'pass' : 'save', subjectId: cid, note: relevantNote(b.note, role.brief) });
+    }
+    if (b.stage === 'hired' && cur.stage !== 'hired') void fireWebhooks(db, u.id, 'candidate.hired', { roleId: role.id, candidateId: cid });
+    return c.json({ entry, board: { ...groupBoard(await pipelineItems(db, role)), blind: role.blind } });
+  };
+  r.put('/roles/:id/pipeline/:cid', moveStage);
+  r.post('/roles/:id/pipeline/:cid', moveStage);
 
   r.post('/roles/:id/exclude', async (c) => {
     const b = await body(c, z.object({ names: z.array(z.string().max(120)).max(500) }));

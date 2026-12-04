@@ -8,6 +8,7 @@
     "start": "node --experimental-sqlite src/index.ts",
     "test": "node --experimental-sqlite --test \"src/**/*.test.ts\"",
     "backup": "node --experimental-sqlite src/backup-cli.ts",
+    "eval": "node --experimental-sqlite src/eval/run.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

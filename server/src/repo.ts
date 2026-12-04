@@ -177,11 +177,11 @@ export function publicJobs(db: Db, page: number, q = ''): { jobs: PublicJob[]; t
 
 // ---------- roles / briefs ----------
 
-interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; listed: number; created_at: string }
+interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; listed: number; scheduling_url?: string; created_at: string }
 
 const toRole = (r: RoleRow): Role_ & { blind: boolean; ownerId: string } => ({
   id: r.id, title: r.title, company: r.company, brief: parse<HiringBrief>(r.brief), briefVersion: r.brief_version, createdAt: r.created_at,
-  blind: !!r.blind, listed: !!r.listed, ownerId: r.owner_id,
+  blind: !!r.blind, listed: !!r.listed, schedulingUrl: r.scheduling_url ?? '', ownerId: r.owner_id,
 });
 
 export function createRole(db: Db, owner: User, title: string, company: string): Role_ & { blind: boolean; ownerId: string } {
@@ -189,7 +189,7 @@ export function createRole(db: Db, owner: User, title: string, company: string):
   const brief = emptyBrief(title);
   const now = nowIso();
   db.tx(() => {
-    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?)', id, owner.id, title, company, JSON.stringify(brief), now);
+    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?)', id, owner.id, title, company, JSON.stringify(brief), now);
     db.run('INSERT INTO brief_versions (role_id, version, brief, created_at) VALUES (?, 1, ?, ?)', id, JSON.stringify(brief), now);
   });
   return toRole(db.get<RoleRow>('SELECT * FROM roles WHERE id = ?', id) as RoleRow);
@@ -256,6 +256,16 @@ export function setRoleListed(db: Db, roleId: string, listed: boolean): boolean 
   return syncRoleListing(db, roleId);
 }
 
+export function setRoleSchedulingUrl(db: Db, roleId: string, url: string): void {
+  db.run('UPDATE roles SET scheduling_url = ? WHERE id = ?', url, roleId);
+}
+
+/** Closed postings that are still on record (hidden from feeds), for the "why not" counts. */
+export function closedJobs(db: Db): Job[] {
+  const seed = demoMode() ? '' : " AND source <> 'seed'";
+  return db.all<JobRow>(`SELECT * FROM jobs WHERE status = 'closed' AND dup_of IS NULL${seed}`).map(rowToJob);
+}
+
 export function candidatesByIds(db: Db, ids: string[]): CandidateRecord[] {
   if (!ids.length) return [];
   return db.all<CandRow>(`SELECT * FROM candidates WHERE id IN (${ids.map(() => '?').join(',')})${noDemo()}`, ...ids).map((r) => ({
@@ -293,7 +303,7 @@ export function feedbackFor(db: Db, roleId: string): Array<{ candidateId: string
     .map((r) => ({ candidateId: r.candidate_id, action: r.action as 'save' | 'pass' }));
 }
 
-export interface IntroRow { id: string; roleId: string; candidateId: string; status: 'requested' | 'accepted' | 'declined'; pitch: string; decideAt: number | null; createdAt: string }
+export interface IntroRow { id: string; roleId: string; candidateId: string; status: 'requested' | 'accepted' | 'declined' | 'withdrawn'; pitch: string; decideAt: number | null; createdAt: string }
 const toIntro = (r: { id: string; role_id: string; candidate_id: string; status: string; pitch: string; decide_at: number | null; created_at: string }): IntroRow => ({
   id: r.id, roleId: r.role_id, candidateId: r.candidate_id, status: r.status as IntroRow['status'], pitch: r.pitch, decideAt: r.decide_at, createdAt: r.created_at,
 });

@@ -7,8 +7,10 @@ import { rateLimit } from '../auth.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
+import { exportSignals } from '../learn.ts';
 import { mailEnabled } from '../mailer.ts';
 import * as repo from '../repo.ts';
+import { getUserSettings } from '../settings.ts';
 import { HttpError, body } from './util.ts';
 
 const HOUR = 3600_000;
@@ -45,6 +47,8 @@ export function exportUser(db: Db, user: User): Record<string, unknown> {
     emails: db.all('SELECT to_addr, subject, body, kind, status, created_at FROM outbox WHERE user_id = ? ORDER BY created_at', user.id),
     roles,
     webhooks: db.all('SELECT url, created_at FROM webhooks WHERE owner_id = ?', user.id),
+    settings: getUserSettings(db, user.id),
+    signals: exportSignals(db, user.id),
   };
 }
 
@@ -59,6 +63,7 @@ export function eraseUser(db: Db, userId: string): void {
     }
     for (const t of ['pipeline', 'feedback', 'intros', 'cand_seen']) db.run(`DELETE FROM ${t} WHERE candidate_id = ?`, userId);
     for (const t of ['candidates', 'tracker', 'job_votes', 'job_seen', 'messages', 'outbox', 'sessions', 'auth_tokens']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId);
+    for (const t of ['signals', 'user_settings']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId);
     db.run('DELETE FROM webhooks WHERE owner_id = ?', userId);
     db.run('DELETE FROM kv WHERE k LIKE ?', `%${userId}%`);
     db.run('DELETE FROM users WHERE id = ?', userId);

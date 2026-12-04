@@ -3,13 +3,19 @@ import type {
   PipelineStage, RemotePref, Seniority,
 } from '../../shared/types.ts';
 import { SENIORITY_ORDER } from '../../shared/types.ts';
-import { extractSkills } from './skills.ts';
+import { learnedPoints } from './learn.ts';
+import type { LearnedAdjust } from './learn.ts';
+import { acceptedText, modeWord, placeFit } from './placement.ts';
+import type { Want } from './placement.ts';
+import { TITLE_LEVEL_RE, extractSkills } from './skills.ts';
 import { TfIdf, clamp01, cosineDense, cosineSparse, hash32, joinList, tokenize } from './text.ts';
 
 export type Embedder = (text: string) => Promise<number[] | null>;
 
 const FX_TO_GBP: Record<string, number> = { GBP: 1, EUR: 0.85, USD: 0.78, INR: 0.0094 };
 const toGbp = (n: number, cur: string): number => n * (FX_TO_GBP[cur] ?? 1);
+/** convert an amount between currencies via the rough built-in rates (directional only) */
+export const convertPay = (n: number, from: string, to: string): number => toGbp(n, from) / (FX_TO_GBP[to] ?? 1);
 
 export function fitLabel(score: number): FitLabel {
   return score >= 82 ? 'Excellent' : score >= 68 ? 'Strong' : score >= 52 ? 'Good' : 'Partial';
@@ -20,19 +26,11 @@ export function seniorityScore(a: Seniority, b: Seniority): number {
   return d === 0 ? 1 : d === 1 ? 0.6 : d === 2 ? 0.2 : 0;
 }
 
-export function locationScore(
-  want: { location: string; remote: RemotePref },
-  offer: { location: string; remote: RemotePref },
-): number {
-  const sameCity = !!want.location && !!offer.location && offer.location.toLowerCase().includes(want.location.toLowerCase());
-  const sameRegion = /remote \((uk|europe|emea|global)\)/i.test(offer.location);
-  if (offer.remote === 'remote') {
-    if (want.remote === 'onsite') return sameCity ? 0.8 : 0.5;
-    return sameRegion || sameCity || /global/i.test(offer.location) ? 1 : 0.85;
-  }
-  if (want.remote === 'remote') return sameCity ? 0.4 : 0.1;
-  if (sameCity) return 1;
-  return want.remote === 'any' ? 0.4 : 0.2;
+/** job level minus person level, in steps (negative = the role is below the person) */
+export const levelGap = (job: Seniority, person: Seniority): number => SENIORITY_ORDER.indexOf(job) - SENIORITY_ORDER.indexOf(person);
+
+export function locationScore(want: Want, offer: { location: string; remote: RemotePref }): number {
+  return placeFit(want, offer).score;
 }
 
 /** 0..1: how well an offer range clears the other side's expectation (currency-aware). */
@@ -62,10 +60,48 @@ function scaleSem(c: number, dense: boolean): number {
   return dense ? clamp01((c - 0.15) / 0.55) : clamp01(c / 0.45);
 }
 
+// ---------- candidate side: jobs for a person ----------
+
+/** Roles hard-demoted by a rule score no higher than this, below every list threshold (feed 35, matches 45, digest 60). */
+export const HARD_CAP = 30;
+/** A role two or more levels above the person is shown only as a stated stretch, below the Top matches threshold. */
+export const STRETCH_CAP = 44;
+
+const LEVEL_WORDS = /\b(junior|jr|senior|sr|staff|principal|lead|head|of|graduate|associate|mid|level|intern|entry|the|and)\b/g;
+const titleCore = (t: string): Set<string> => new Set(tokenize(t.toLowerCase().replace(LEVEL_WORDS, ' ')));
+
+function titleOverlap(a: string, b: string): number {
+  const x = titleCore(a);
+  const y = titleCore(b);
+  if (!x.size || !y.size) return 0;
+  let both = 0;
+  for (const t of x) if (y.has(t)) both++;
+  return both / (x.size + y.size - both);
+}
+
+/** The person's own dealbreaker that this posting states (not negated, e.g. "no on-call" in a posting is fine). Their text only. */
+export function dealbreakerHit(dealbreakers: string[], text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const d of dealbreakers) {
+    const kw = d.toLowerCase().replace(/^(no|not|never|without)\s+/, '');
+    for (const part of kw.split(/\s*(?:,|;|\bor\b|\band\b)\s*/).map((s) => s.replace(/^(no|not|never|without)\s+/, '').trim())) {
+      if (part.length <= 3) continue;
+      let at = lower.indexOf(part);
+      while (at >= 0) {
+        if (!/\b(no|not|without|never|zero|non|free of)\b[^.]{0,12}$/.test(lower.slice(Math.max(0, at - 18), at))) return d;
+        at = lower.indexOf(part, at + 1);
+      }
+    }
+  }
+  return null;
+}
+
 export interface JobMatchOptions {
   embed?: Embedder;
   /** jobId -> +1 (liked) / -1 (disliked) votes by this user */
   votes?: Map<string, number>;
+  /** this person's own learned adjustment; weight 0 (or absent) leaves every score untouched */
+  learned?: LearnedAdjust;
   min?: number;
   limit?: number;
 }
@@ -77,6 +113,8 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
   const pEmb = opts.embed ? await opts.embed(pText) : null;
   const mySkills = new Set(profile.skills.map((s) => s.toLowerCase()));
   const goalTokens = new Set(tokenize([...profile.goals, ...profile.industries].join(' ')));
+  const want: Want = { location: profile.location, remote: profile.remotePref, modes: profile.remoteModes, locations: profile.locations };
+  const myTitle = profile.currentTitle || profile.headline;
   const out: JobMatch[] = [];
 
   for (const job of jobs) {
@@ -94,8 +132,10 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
       if (jEmb) semantic = 0.5 * semantic + 0.5 * scaleSem(cosineDense(pEmb, jEmb), true);
     }
 
+    const gap = levelGap(job.seniority, profile.seniority);
     const seniority = seniorityScore(profile.seniority, job.seniority);
-    const location = locationScore({ location: profile.location, remote: profile.remotePref }, { location: job.location, remote: job.remote });
+    const place = placeFit(want, { location: job.location, remote: job.remote });
+    const location = place.score;
     const salary = salaryScore(
       { min: profile.salaryMin, max: profile.salaryMax, currency: profile.currency },
       { min: job.salaryMin, max: job.salaryMax, currency: job.currency },
@@ -106,34 +146,52 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
     const goals = goalTokens.size ? clamp01(goalHits / Math.min(goalTokens.size, 4)) : 0.5;
 
     const b: MatchBreakdown = { skills, seniority, location, salary, semantic, goals };
-    let score = 100 * (0.36 * skills + 0.2 * semantic + 0.14 * seniority + 0.1 * location + 0.1 * salary + 0.1 * goals);
+    let score = 100 * (0.34 * skills + 0.18 * semantic + 0.18 * seniority + 0.1 * location + 0.1 * salary + 0.1 * goals);
+    if (gap === -1) score -= 4;
 
-    const lowerDesc = jt.toLowerCase();
-    for (const d of profile.dealbreakers) {
-      const kw = d.toLowerCase().replace(/^(no|not|never|without)\s+/, '');
-      if (kw.length > 3 && lowerDesc.includes(kw)) score -= 12;
-    }
+    const hitDealbreaker = dealbreakerHit(profile.dealbreakers, jt);
+    if (opts.learned && opts.learned.weight > 0) score += learnedPoints(opts.learned, job.skills);
     const vote = opts.votes?.get(job.id);
     if (vote) score += vote * 5;
+
+    // hard rules last, so nothing learned or voted can lift a role past them
+    const unrelated = job.skills.length >= 2 && profile.skills.length >= 2 && hitMust.length === 0 && skills < 0.3 && titleOverlap(job.title, myTitle) < 0.5;
+    let hidden: JobMatch['hidden'];
+    if (hitDealbreaker) hidden = 'dealbreaker';
+    else if (gap <= -2) hidden = 'seniority';
+    else if (unrelated) hidden = 'unrelated';
+    if (hidden) score = Math.min(score, HARD_CAP);
+    else if (gap >= 2) score = Math.min(score, STRETCH_CAP);
     score = Math.max(0, Math.min(100, Math.round(score)));
 
     const reasons: string[] = [];
     const gaps: string[] = [];
+    if (hitDealbreaker) gaps.push(`Mentions "${hitDealbreaker}", one of your dealbreakers`);
+    if (gap <= -2) gaps.push(`Below your level (they want ${job.seniority}, you are ${profile.seniority})`);
+    else if (gap === -1) gaps.push(`A step below your level (${job.seniority})`);
+    else if (gap >= 2) gaps.push(`A stretch: they want ${job.seniority}, you are ${profile.seniority}`);
+    if (unrelated) gaps.push(`Different field: none of their main skills (${joinList(must, 3)}) are on your profile`);
+
     if (hitMust.length || hitNice.length) reasons.push(`Your ${joinList([...hitMust, ...hitNice], 4)} experience lines up with what they need`);
-    if (seniority === 1) reasons.push(`Right level: ${job.seniority}`);
-    else if (seniority >= 0.6) reasons.push(`Close on level (${job.seniority})`);
-    if (location >= 0.9) reasons.push(job.remote === 'remote' ? 'Works with your remote preference' : `Based in ${job.location}`);
+    if (gap === 0) reasons.push(`Right level: ${job.seniority}`);
+    else if (Math.abs(gap) === 1) reasons.push(`Close on level (${job.seniority})`);
+    if (place.mode === 'ok' && job.remote === 'remote' && (place.accepted === 'any' || place.accepted.includes('remote'))) reasons.push('Works with your remote preference');
+    else if (place.mode === 'ok' && place.area === 'in') reasons.push(`Based in ${job.location}`);
     if (salary >= 0.85 && job.salaryMax) reasons.push(`Pay range ${job.currency} ${Math.round((job.salaryMin ?? job.salaryMax) / 1000)}–${Math.round(job.salaryMax / 1000)}k clears your expectation`);
     if (goals >= 0.5 && goalTokens.size) reasons.push('Matches things you said you want next');
     const missMust = must.filter((s) => !mySkills.has(s.toLowerCase()));
-    if (missMust.length) gaps.push(`Missing from your profile: ${joinList(missMust, 3)}`);
-    if (seniority < 0.6) gaps.push(`Level mismatch (they want ${job.seniority}, you are ${profile.seniority})`);
-    if (location < 0.4) gaps.push(job.remote === 'remote' ? 'Region may not fit' : `On-site/hybrid in ${job.location}, not your preference`);
+    if (missMust.length && !unrelated) gaps.push(`Missing from your profile: ${joinList(missMust, 3)}`);
+    // work mode and place are two different statements
+    if (place.mode !== 'ok') gaps.push(`${modeWord(job.remote)[0].toUpperCase()}${modeWord(job.remote).slice(1)} work; you prefer ${acceptedText(place.accepted)}`);
+    if (job.remote !== 'remote' && place.area === 'out') gaps.push(`${job.location} is outside your area`);
     if (salary < 0.7 && job.salaryMax) gaps.push('Pay range may be below your expectation');
 
-    out.push({ job, score, fit: fitLabel(score), reasons: reasons.slice(0, 4), gaps: gaps.slice(0, 3), breakdown: b });
+    out.push({
+      job, score, fit: fitLabel(score), reasons: reasons.slice(0, 4), gaps: gaps.slice(0, 4), breakdown: b, fitNote: 'Your fit for this role',
+      ...(hidden ? { hidden } : {}),
+    });
   }
-  out.sort((a, b) => b.score - a.score);
+  out.sort((a, b) => b.score - a.score || a.job.id.localeCompare(b.job.id));
   return out.filter((m) => m.score >= (opts.min ?? 40)).slice(0, opts.limit ?? 30);
 }
 
@@ -155,7 +213,12 @@ export interface CandidateRecord {
 export interface CandidateMatchOptions {
   embed?: Embedder;
   feedback?: FeedbackSignal[];
+  /** hide names and employer names, except for people in `reveal` (they said yes) */
   blind?: boolean;
+  /** candidate ids whose consent exists, so their names show even in blind mode */
+  reveal?: Set<string>;
+  /** lower-cased real names the employer asked to exclude (applied before names are hidden) */
+  exclude?: Set<string>;
   min?: number;
   limit?: number;
 }
@@ -182,8 +245,34 @@ function candidateText(p: CandidateProfile): string {
   return profileText(p);
 }
 
+const PEOPLE_RE = /lead|manage|team|mentor|head of|built a team/i;
+const LEAD_ONLY = /^(leadership|mentoring)$/i;
+
+/** "led / mentored" criteria are answered from the leadership evidence fields, not from the word 'leadership' in skills. */
+function leadershipScore(c: Criterion, p: CandidateProfile): { score: number; evidence: string } {
+  const wantsMentor = /mentor|coach/i.test(c.label);
+  const wantsLead = /\b(led|lead|leads|leading|manage[sd]?|managing|head of|built a team|team lead)\b/i.test(c.label) || !wantsMentor;
+  const leads = (p.leadsPeople ?? 0) > 0 || p.leadershipEvidence?.some((e) => /\b(led|lead|managed|ran|headed|oversaw|supervised)\b/i.test(e)) === true;
+  const mentors = (p.mentorsPeople ?? 0) > 0 || p.leadershipEvidence?.some((e) => /mentor|coach/i.test(e)) === true;
+  const asked = [...(wantsLead ? [leads] : []), ...(wantsMentor ? [mentors] : [])];
+  if (asked.some(Boolean)) {
+    const quotes = (p.leadershipEvidence ?? []).slice(0, 2);
+    const fallback = leads && wantsLead && p.leadsPeople ? `Led a team of ${p.leadsPeople}` : `Mentored ${p.mentorsPeople ?? 'others'}`;
+    return { score: asked.every(Boolean) ? 0.95 : 0.8, evidence: quotes.length ? quotes.join('; ') : fallback };
+  }
+  const soft = p.skills.some((s) => /leadership|mentoring/i.test(s)) || p.seniority === 'lead' || p.seniority === 'staff';
+  return soft
+    ? { score: 0.55, evidence: `${p.seniority} level, but no explicit "led" or "mentored" evidence on the profile` }
+    : { score: 0.25, evidence: 'No leadership or mentoring evidence on the profile' };
+}
+
 function criterionScore(c: Criterion, p: CandidateProfile, text: string, tf: TfIdf, pVec: Map<string, number>, pEmb: number[] | null, cEmb: number[] | null): CriterionScore {
   const keywords = extractSkills(c.label);
+  const years = c.label.match(/(\d{1,2})\+?\s*years?/i);
+  if (PEOPLE_RE.test(c.label) && !years && keywords.every((k) => LEAD_ONLY.test(k))) {
+    const r = leadershipScore(c, p);
+    return { criterionId: c.id, label: c.label, score: r.score, evidence: r.evidence };
+  }
   const mine = new Set(p.skills.map((s) => s.toLowerCase()));
   let score = 0;
   let evidence = '';
@@ -196,18 +285,12 @@ function criterionScore(c: Criterion, p: CandidateProfile, text: string, tf: TfI
       if (t) { score = 0.5; evidence = `${joinList(keywords)} mentioned in summary`; }
     }
   }
-  const years = c.label.match(/(\d{1,2})\+?\s*years?/i);
   if (years) {
     const need = Number(years[1]);
     const have = p.yearsExperience;
     const ys = have >= need ? 1 : clamp01(have / need);
     score = keywords.length ? (score + ys) / 2 : ys;
     evidence = `${have} years experience (wanted ${need}+)`;
-  }
-  if (/lead|manage|team|mentor|head of|built a team/i.test(c.label) && !keywords.length && !years) {
-    const lead = p.skills.some((s) => /leadership|mentoring/i.test(s)) || p.seniority === 'lead' || p.seniority === 'staff';
-    score = lead ? 0.85 : 0.3;
-    evidence = lead ? `${p.seniority} level with leadership signals` : 'No leadership signals on profile';
   }
   let sem = scaleSem(cosineSparse(pVec, tf.vector(c.label)), false);
   if (pEmb && cEmb) sem = 0.5 * sem + 0.5 * scaleSem(cosineDense(pEmb, cEmb), true);
@@ -220,6 +303,13 @@ function criterionScore(c: Criterion, p: CandidateProfile, text: string, tf: TfI
   return { criterionId: c.id, label: c.label, score: Math.round(score * 100) / 100, evidence };
 }
 
+const STEP_DOWN: Record<FitLabel, FitLabel> = { Excellent: 'Strong', Strong: 'Good', Good: 'Partial', Partial: 'Partial' };
+/** highest score each label can hold */
+const LABEL_CEIL: Record<FitLabel, number> = { Excellent: 100, Strong: 81, Good: 67, Partial: 51 };
+const MUST_FAIL_BELOW = 0.4;
+
+const initialsOf = (name: string): string => name.split(/\s+/).filter(Boolean).slice(0, 3).map((w) => `${w[0].toUpperCase()}.`).join('') || '?';
+
 export async function matchCandidates(brief: HiringBrief, cands: CandidateRecord[], opts: CandidateMatchOptions = {}): Promise<CandidateMatch[]> {
   const texts = cands.map((c) => candidateText(c.profile));
   const tf = new TfIdf(texts);
@@ -230,12 +320,15 @@ export async function matchCandidates(brief: HiringBrief, cands: CandidateRecord
   const criteria = brief.criteria.length ? brief.criteria : brief.skills.map((s, i) => ({ id: `c${i}`, label: s, weight: 3, must: i < 2 }));
   const critEmb = new Map<string, number[] | null>();
   if (opts.embed) for (const c of criteria) critEmb.set(c.id, await opts.embed(c.label));
+  const levelStated = brief.levelKnown === true || TITLE_LEVEL_RE.test(brief.roleTitle);
+  const mustTotal = criteria.filter((c) => c.must).length;
   const out: CandidateMatch[] = [];
 
   for (let idx = 0; idx < cands.length; idx++) {
     const c = cands[idx];
     const p = c.profile;
     if (p.openness === 'not_looking') continue;
+    if (opts.exclude?.has(c.name.toLowerCase())) continue;
     const text = texts[idx];
     const pVec = tf.vector(text);
     const pEmb = opts.embed ? await opts.embed(text) : null;
@@ -248,49 +341,89 @@ export async function matchCandidates(brief: HiringBrief, cands: CandidateRecord
     base = 0.7 * base + 0.3 * cover;
 
     const sen = seniorityScore(p.seniority, brief.seniority);
-    const loc = locationScore({ location: p.location, remote: p.remotePref }, { location: brief.location, remote: brief.remote });
+    const place = placeFit(
+      { location: p.location, remote: p.remotePref, modes: p.remoteModes, locations: p.locations },
+      { location: brief.location, remote: brief.remote },
+    );
     // the brief is the offer; the candidate's range is the expectation
     const payFit = salaryScore({ min: p.salaryMin, max: p.salaryMax, currency: p.currency }, { min: brief.salaryMin, max: brief.salaryMax, currency: brief.currency });
 
-    let score = 100 * (0.62 * base + 0.16 * sen + 0.1 * loc + 0.12 * payFit);
+    let score = 100 * (0.62 * base + 0.16 * sen + 0.1 * place.score + 0.12 * payFit);
     const tokens = new Set(tokenize(text));
     for (const sig of sigTokens) if (sig.length && sig.filter((t) => tokens.has(t)).length / sig.length >= 0.6) score += 2;
     for (const anti of antiTokens) if (anti.length && anti.filter((t) => tokens.has(t)).length / anti.length >= 0.6) score -= 6;
     score += adjust(p);
 
-    const failedMust = scores.filter((s, i) => criteria[i].must && s.score < 0.4);
-    if (failedMust.length) score = Math.min(score, 51);
+    // a person two levels under the role must not outrank a person at the level (only when the manager stated the level)
+    const gap = levelGap(p.seniority, brief.seniority);
+    if (levelStated) {
+      if (gap <= -2) score = Math.min(score - 15, 59);
+      else if (gap === -1) score -= 5;
+      else if (gap >= 2) score -= 8;
+    }
     score = Math.max(0, Math.min(100, Math.round(score)));
+
+    // graded cap: one failed must-have costs one label step; two or more cap at Partial
+    const failedMust = scores.filter((s, i) => criteria[i].must && s.score < MUST_FAIL_BELOW);
+    if (failedMust.length) {
+      const target = failedMust.length >= 2 ? 'Partial' : STEP_DOWN[fitLabel(score)];
+      score = Math.max(0, Math.min(score - 4, LABEL_CEIL[target]));
+    }
     if (score < (opts.min ?? 38)) continue;
 
-    const strong = [...scores].sort((a, b) => b.score - a.score).filter((s) => s.score >= 0.6).slice(0, 2).map((s) => s.label);
-    const weak = failedMust.map((s) => s.label).slice(0, 1);
+    const blind = !!opts.blind && !opts.reveal?.has(c.id);
+    const company = p.currentCompany;
+    const strong = [...scores].sort((a, b) => b.score - a.score).filter((s) => s.score >= 0.6).slice(0, 3);
+    const gaps = [
+      ...failedMust.slice(0, 3).map((s) => `Must-have not shown: ${s.label}`),
+      ...(levelStated && gap <= -1 ? [`${p.seniority} level; the role is ${brief.seniority}`] : []),
+      ...(levelStated && gap >= 2 ? [`More senior than the role (${p.seniority} vs ${brief.seniority})`] : []),
+      ...(brief.remote !== 'remote' && place.area === 'out' ? [`Based in ${p.location}; the role is in ${brief.location}`] : []),
+      ...(place.mode !== 'ok' ? [`Prefers ${acceptedText(place.accepted)} work; the role is ${modeWord(brief.remote)}`] : []),
+      ...(payFit < 0.7 ? ['Pay expectation may be above the range'] : []),
+    ];
+    const topReasons = [
+      ...strong.map((s) => `${s.label}: ${s.evidence}`),
+      ...(levelStated && gap === 0 ? [`Right level (${p.seniority})`] : []),
+      ...(place.mode === 'ok' && place.area === 'in' && brief.remote !== 'remote' ? [`Based in ${p.location}`] : []),
+    ].slice(0, 4);
     const summary = [
-      `${p.yearsExperience}y ${p.currentTitle}${p.currentCompany ? ` at ${p.currentCompany}` : ''}.`,
-      strong.length ? `Strongest on ${joinList(strong, 2)}.` : '',
-      weak.length ? `Must-have gap: ${weak[0]}.` : '',
+      `${p.yearsExperience}y ${p.currentTitle}${company && !blind ? ` at ${company}` : ''}.`,
+      strong.length ? `Strongest on ${joinList(strong.slice(0, 2).map((s) => s.label), 2)}.` : '',
+      failedMust.length ? `Must-have gap: ${failedMust[0].label}.` : '',
     ].filter(Boolean).join(' ');
+    const label = fitLabel(score);
+    const initials = initialsOf(c.name);
 
     out.push({
       candidateId: c.id,
-      name: opts.blind ? `Candidate ${hash32(c.id).toString(36).slice(0, 4).toUpperCase()}` : c.name,
-      headline: p.headline,
+      name: blind ? `Candidate ${initials}` : c.name,
+      headline: blind && company ? p.headline.replace(new RegExp(company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), 'a company') : p.headline,
       currentTitle: p.currentTitle,
-      currentCompany: p.currentCompany,
+      currentCompany: blind ? '' : company,
       seniority: p.seniority,
       yearsExperience: p.yearsExperience,
       location: p.location,
       skills: p.skills.slice(0, 8),
       openness: p.openness,
-      fit: failedMust.length ? 'Partial' : fitLabel(score),
+      fit: label,
+      fitLabel: label,
       score,
+      mustHavesMet: `${mustTotal - failedMust.length} of ${mustTotal}`,
+      topReasons,
+      gaps: gaps.slice(0, 5),
+      fitNote: 'Their fit for you',
+      blind,
+      initials,
       criteria: scores,
       summary,
       recentlyStarted: c.source === 'seed' && hash32(c.id) % 6 === 0,
       stage: c.stage ?? 'new',
       source: c.source,
+      isDemo: c.source === 'seed',
     });
   }
-  out.sort((a, b) => b.score - a.score);
+  out.sort((a, b) => b.score - a.score || a.candidateId.localeCompare(b.candidateId));
   return out.slice(0, opts.limit ?? 40);
 }
+
