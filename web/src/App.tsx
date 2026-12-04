@@ -7,6 +7,7 @@ import { HumptyApp } from './pages/HumptyApp';
 import { DumptyApp } from './pages/DumptyApp';
 import { OutboxPage } from './pages/OutboxPage';
 import { DocsPage } from './pages/DocsPage';
+import { NotFound } from './pages/NotFound';
 import { AccountPage, ForgotPage, ResetPage, VerifyPage } from './pages/AccountPages';
 
 function Guard({ role }: { role?: 'candidate' | 'company' }) {
@@ -39,7 +40,7 @@ export function App() {
           <Route path="outbox" element={<OutboxPage />} />
           <Route path="account" element={<AccountPage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

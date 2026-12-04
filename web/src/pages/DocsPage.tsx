@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import type { Health } from '../api';
+import { useHealth } from '../hooks/useHealth';
+import { emailIsOff } from '../components/chrome/status';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 
 export function DocsPage() {
-  const [h, setH] = useState<Health | null>(null);
-  useEffect(() => { api.health().then(setH).catch(() => undefined); }, []);
+  const h = useHealth();
+  const noMail = emailIsOff(h);
 
   return (
     <PixelPanel title="How it works" titleAs="p" tone="glass" className="prose">
@@ -22,7 +21,8 @@ export function DocsPage() {
         <div className="chips">
           <PixelTag tone={h.llm.available ? 'good' : 'warn'}>LLM: {h.llm.available ? `${h.llm.provider}/${h.llm.model}` : 'offline brain'}</PixelTag>
           <PixelTag tone="info">{h.jobs} jobs</PixelTag>
-          <PixelTag tone="info">{h.candidates} demo candidates</PixelTag>
+          <PixelTag tone="info">{h.candidates} {h.demoMode === false ? 'candidates' : 'demo candidates'}</PixelTag>
+          <PixelTag tone={noMail ? 'warn' : 'info'}>email: {noMail ? 'not sent (Outbox only)' : 'configured'}</PixelTag>
           <PixelTag tone={h.embeddings.available ? 'good' : 'neutral'}>embeddings: {h.embeddings.available === null ? 'not used yet' : h.embeddings.available ? 'on' : 'off'}</PixelTag>
         </div>
       ) : <p className="muted">Server not reachable.</p>}
@@ -38,7 +38,7 @@ export function DocsPage() {
       </table>
 
       <h2>Consent rule</h2>
-      <p>Dumpty requests an intro. Humpty asks the candidate. Only after a yes are contact details shared, by email in the local outbox. Demo candidates are answered by a simulated Humpty after a short delay.</p>
+      <p>Dumpty requests an intro. Humpty asks the candidate. Only after a yes are contact details shared, by email in the Outbox{noMail ? '' : ' and delivered by email'}. Demo candidates are answered by a simulated Humpty after a short delay.</p>
 
       <h2>Voice</h2>
       <ul>
@@ -60,7 +60,7 @@ HD_LLM=off npm run dev # no model, offline brain only
         <li>Seed jobs and candidates are synthetic. Live jobs come from public Remotive and Arbeitnow feeds when enabled.</li>
         <li>The offline brain is a rules-based interviewer. It is solid for structured answers and weak on nuance. An LLM improves replies and extraction.</li>
         <li>Salary benchmarks are computed from the local job corpus and are directional only.</li>
-        <li>Emails go to a local outbox. Nothing is actually sent.</li>
+        <li>{noMail ? 'This server does not send email: messages and reset links stay in the Outbox.' : 'Emails are kept in the Outbox and, when the operator has set up mail delivery, also sent. Delivery was only tested against a local fake mail server.'}</li>
       </ul>
     </PixelPanel>
   );

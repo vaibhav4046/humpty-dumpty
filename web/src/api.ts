@@ -60,9 +60,11 @@ export async function streamChat(path: string, body: unknown, onEvent: (e: ChatE
 
 export interface Health {
   ok: boolean;
-  llm: { provider: string; model: string; available: boolean; note: string };
+  llm: { provider: string; model: string; available: boolean; note: string; mode?: 'auto' | 'ollama' | 'openai' | 'off'; reachable?: boolean | null; hosted?: boolean; preset?: string; warning?: string };
   embeddings: { model: string; available: boolean | null };
-  mail?: { delivery: 'smtp' | 'local-outbox' };
+  mail?: { delivery: 'smtp' | 'local-outbox'; emailConfigured?: boolean; notice?: string };
+  emailConfigured?: boolean;
+  demoMode?: boolean;
   jobs: number;
   candidates: number;
 }

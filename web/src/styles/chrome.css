@@ -1,0 +1,61 @@
+/* Global chrome: header, mobile menu, banners, 404, landing "why it is different". Loaded after app.css. */
+
+/* ---- P10: nav buttons on the dark header. The kit's ghost button inherits ink text, which vanished on the ink header. ---- */
+.app-header .px-btn--ghost { --fg: var(--px-ivory); --b: var(--px-dusk); }
+.app-header .px-btn--ghost:hover:not(:disabled) { --bg: var(--px-indigo); --b: var(--px-gold); }
+/* Hero "Switch to daylight" on the night scene: colour only. Day variant already sets ink on ivory. */
+.night:not(.night--day) .night__toggle { --fg: var(--px-ivory); --b: var(--px-dusk); }
+.night:not(.night--day) .night__toggle:hover:not(:disabled) { --bg: var(--px-indigo); --b: var(--px-gold); }
+
+/* ---- header menu ---- */
+.app-menu { display: contents; }
+.app-menu-btn { display: none; }
+@media (max-width: 760px) {
+  .app-header { justify-content: space-between; align-items: center; gap: 8px 12px; padding-top: 6px; padding-bottom: 6px; }
+  .brand { gap: 4px; }
+  .brand canvas { width: 44px !important; height: auto !important; margin-bottom: 0; }
+  .brand__name { padding-bottom: 4px; font-size: 10px; }
+  .brand__name small { font-size: 10px; margin: 0 2px; }
+  .app-menu-btn { display: inline-flex; min-height: 44px; min-width: 88px; margin-left: auto; }
+  .app-menu { display: none; flex: 1 0 100%; flex-direction: column; gap: 8px; padding: 8px 0 6px; border-top: 2px solid var(--px-slate); }
+  .app-menu.is-open { display: flex; }
+  .app-nav { flex-direction: column; flex-wrap: nowrap; gap: 4px; flex: none; }
+  .app-nav a { display: flex; align-items: center; min-height: 44px; }
+  .app-user { flex-wrap: wrap; }
+}
+
+/* ---- phones: bigger tap targets, 7-tab bar becomes one sideways-scrolling strip ---- */
+@media (max-width: 640px) {
+  .px-btn--sm { min-height: 44px; }
+  .tabbar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: 6px; scrollbar-width: thin; }
+  .tabbar button { flex: 0 0 auto; min-height: 44px; white-space: nowrap; scroll-snap-align: start; }
+  .app-main { padding-top: 16px; }
+}
+.app-main:focus { outline: none; }
+
+/* ---- banners (honest notes about this server) ---- */
+.chrome-banner {
+  margin: 0 0 12px; padding: 10px 12px;
+  background: var(--px-ivory); color: var(--px-ink);
+  border: 3px solid var(--px-ink); border-left: 10px solid var(--px-amber);
+  font-size: var(--text-sm); line-height: 1.2;
+}
+
+/* ---- 404 ---- */
+.notfound { max-width: 760px; margin: 24px auto 0; }
+.notfound__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; }
+.notfound__row > .stack { flex: 1 1 280px; }
+.notfound__h1 { font-size: var(--heading-lg); margin: 0; line-height: 1.4; }
+
+/* ---- landing: why it is different (asymmetric: one wide panel, a column of three different ones) ---- */
+.why__title { display: inline-block; color: var(--px-ivory); background: var(--px-ink); padding: 8px 14px; margin: 0 0 16px; box-shadow: 4px 4px 0 var(--px-void); }
+.why__grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.why__lead { padding-bottom: 18px; }
+.why__lead p { font-size: var(--text-base); margin: 0 0 10px; }
+.why__side { display: flex; flex-direction: column; gap: 18px; }
+.why__side > :nth-child(2) { margin-left: -28px; }
+.why__side p { margin: 0 0 6px; font-size: var(--text-sm); line-height: 1.15; }
+@media (max-width: 860px) {
+  .why__grid { grid-template-columns: 1fr; }
+  .why__side > :nth-child(2) { margin-left: 0; }
+}

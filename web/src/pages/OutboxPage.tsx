@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OutboxEmail } from '../../../shared/types';
 import { api } from '../api';
+import { EmailNotice } from '../components/chrome/EmailNotice';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { PixelButton } from '../pixel/ui/PixelButton';
@@ -18,6 +19,7 @@ export function OutboxPage() {
         <p className="muted small">Every email the agents write for you. Status shows whether it stayed here or was delivered.</p>
         <PixelButton size="sm" variant="secondary" onClick={() => void load()}>Refresh</PixelButton>
       </div>
+      <EmailNotice where="outbox" />
       {err && <p className="err" role="alert">{err}</p>}
       {emails && emails.length === 0 && <p className="empty">No emails yet. Introductions and digests show up here.</p>}
       {emails?.map((m) => (

@@ -5,6 +5,7 @@ import type { HeroVariant } from './landing/HeroScene';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { PixelTag } from '../pixel/ui/PixelTag';
 import { PixelButton } from '../pixel/ui/PixelButton';
+import { WhySwitch } from './landing/WhySwitch';
 
 const VARIANT_KEY = 'hd.hero';
 const LABEL: Record<HeroVariant, string> = {
@@ -59,6 +60,8 @@ export function Landing() {
           <div className="chips"><PixelTag tone="good">Say yes</PixelTag><PixelTag>Not now</PixelTag></div>
         </aside>
       </section>
+
+      <WhySwitch />
 
       <PixelPanel titleAs="h2" title="How it works" tone="glass" className="section-gap">
         <ol className="steps">

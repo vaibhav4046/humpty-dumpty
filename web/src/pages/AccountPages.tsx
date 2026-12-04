@@ -2,31 +2,39 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { EmailNotice } from '../components/chrome/EmailNotice';
+import { emailConfigured, emailIsOff, emailStatusLabel } from '../components/chrome/status';
+import { useHealth } from '../hooks/useHealth';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : 'something went wrong');
 
+// Shown instead of the server's "on its way" line when the server cannot email anything.
+const NO_MAIL_DONE = 'Request recorded. This server does not send email, so nothing will arrive in your inbox. Ask the person who runs this server to help you reset your password.';
+
 export function ForgotPage() {
   const [email, setEmail] = useState('');
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const noMail = emailIsOff(useHealth());
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { setDone((await api.forgot(email)).message); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
+    try { const r = await api.forgot(email); setDone(noMail ? NO_MAIL_DONE : r.message); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
   return (
     <div className="stack" style={{ maxWidth: 480, margin: '0 auto' }}>
       <PixelPanel title="Forgot your password?" tone="glass">
+        <EmailNotice where="forgot" />
         {done ? <p role="status">{done}</p> : (
           <form className="stack" onSubmit={submit}>
-            <p className="small muted">Enter your email and we will send a link that works for one hour.</p>
+            <p className="small muted">{noMail ? 'Enter your email to record a reset request. This server cannot email the link.' : 'Enter your email and we will send a link that works for one hour.'}</p>
             <PixelInput label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
             {error && <p className="err" role="alert">{error}</p>}
-            <PixelButton type="submit" loading={busy}>Send reset link</PixelButton>
+            <PixelButton type="submit" loading={busy}>{noMail ? 'Record reset request' : 'Send reset link'}</PixelButton>
           </form>
         )}
         <p className="small muted"><Link to="/login">Back to log in</Link></p>
@@ -86,6 +94,7 @@ export function VerifyPage() {
 export function AccountPage() {
   const { user, logout, refresh } = useAuth();
   const nav = useNavigate();
+  const configured = emailConfigured(useHealth());
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState('');
@@ -108,7 +117,7 @@ export function AccountPage() {
       <PixelPanel title="Your account" tone="glass">
         <dl className="xp__facts">
           <dt>Name</dt><dd>{user.name}</dd>
-          <dt>Email</dt><dd>{user.email} {user.verified ? '(confirmed)' : '(not confirmed)'}</dd>
+          <dt>Email</dt><dd>{user.email} {emailStatusLabel(user.verified, configured)}</dd>
           <dt>Type</dt><dd>{user.role === 'candidate' ? 'Candidate (Humpty)' : 'Hiring (Dumpty)'}</dd>
         </dl>
         {!user.verified && <PixelButton size="sm" variant="secondary" onClick={() => void resend()}>Resend confirmation</PixelButton>}
