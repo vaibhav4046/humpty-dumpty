@@ -8,11 +8,11 @@ The code is ready for these. Each one needs an account or a secret, so a person 
 2. New > Blueprint > pick the repository. Render reads `render.yaml`.
 3. The blueprint uses the free plan. It has no disk, so the database is wiped on every restart and the site sleeps when idle: fine for a demo. For real users, switch to the paid "starter" plan with a disk (see the comments at the top of `render.yaml`; Render then asks for a card), or set `HD_BACKUP_URL`.
 4. Render asks for the values marked `sync: false`. Leave any you do not have blank.
-5. After the first deploy, copy the site address into `HD_PUBLIC_URL` and redeploy.
+5. On Render the site address is picked up automatically. Set `HD_PUBLIC_URL` only if you add a custom domain.
 6. Set `HD_ADMIN_EMAIL` to your own email before anyone signs up. Otherwise the first account created becomes the admin.
 7. Set `HD_DEMO_DATA=off` so real visitors never see sample people.
 
-This blueprint and the Dockerfile have never been run by the author. Read the first build log; if it fails, the error there is the thing to fix.
+This blueprint and the Dockerfile were deployed once on 2026-12-04 on the free plan and the first build came up healthy. The paid route with a disk has not been run.
 
 ## 2. Real email (Resend)
 

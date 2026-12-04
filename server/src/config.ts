@@ -55,7 +55,8 @@ export const config = {
   smtpUrl: env('HD_SMTP_URL', ''),
   mailFrom: env('HD_MAIL_FROM', 'Humpty & Dumpty <no-reply@localhost>'),
   /** Used for links in emails (password reset, verification). */
-  publicUrl: env('HD_PUBLIC_URL', `http://localhost:${env('PORT', '8787')}`).replace(/\/+$/, ''),
+  // Render sets RENDER_EXTERNAL_URL itself, so links in emails are right there without any setup
+  publicUrl: env('HD_PUBLIC_URL', env('RENDER_EXTERNAL_URL', `http://localhost:${env('PORT', '8787')}`)).replace(/\/+$/, ''),
   /** 'on' = believe X-Forwarded-For / -Proto (only behind your own reverse proxy). */
   trustProxy: env('HD_TRUST_PROXY', 'off') === 'on',
   /** Public ATS boards to ingest, e.g. "greenhouse:gitlab,lever:spotify,ashby:ramp". */

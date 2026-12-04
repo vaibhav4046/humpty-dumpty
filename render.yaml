@@ -1,5 +1,5 @@
 # Render Blueprint for Humpty & Dumpty.
-# NEVER DEPLOYED by the author: written from Render's documented Blueprint fields and unverified. Validate it in the
+# Deployed once on the free plan (2026-12-04): the first build came up healthy. The paid/disk route is unverified. Validate it in the
 # Render dashboard (New > Blueprint) before relying on it, and check the build log.
 #
 # This Blueprint uses Render's FREE web service, which has no persistent disk: the SQLite database is wiped on every
@@ -26,7 +26,7 @@ services:
         value: "24"
       - key: HD_LLM
         value: auto
-      - key: HD_PUBLIC_URL         # e.g. https://humpty-dumpty.onrender.com (set after the first deploy)
+      - key: HD_PUBLIC_URL         # optional on Render: the server falls back to RENDER_EXTERNAL_URL. Set it for a custom domain
         sync: false
       # Secrets and optional settings: you are prompted for `sync: false` keys; leave blank to skip.
       - key: HD_MAIL_HTTP_URL
