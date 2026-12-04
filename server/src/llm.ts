@@ -6,7 +6,7 @@ export interface LlmMessage {
 }
 
 export interface LlmStatus {
-  /** 'ollama' | 'openai' | 'off' | 'none' (auto mode, nothing usable) */
+  /** 'ollama' | 'openai' | 'claude' | 'off' | 'none' (auto mode, nothing usable) */
   provider: string;
   model: string;
   /** true when the brain can use the model right now */
@@ -14,7 +14,7 @@ export interface LlmStatus {
   checkedAt: number;
   note: string;
   /** configured HD_LLM mode */
-  mode: 'auto' | 'ollama' | 'openai' | 'off';
+  mode: 'auto' | 'ollama' | 'openai' | 'claude' | 'off';
   /** did the model server answer the last probe? null = not probed or probe skipped */
   reachable: boolean | null;
   /** chat text leaves this machine for a third party (a preset or a non-local host) */
@@ -102,7 +102,7 @@ const isPrivateHost = (h: string): boolean =>
 // Endpoint resolution (computed from `config` on every use, so a restart is the only config change needed)
 // ---------------------------------------------------------------------------------------------
 interface Endpoint {
-  kind: 'ollama' | 'openai';
+  kind: 'ollama' | 'openai' | 'claude';
   chatUrl: string;
   /** '' = no probe */
   modelsUrl: string;
@@ -144,12 +144,19 @@ function openaiEndpoint(needExplicit: boolean): { ep?: Endpoint; problem?: strin
   };
 }
 
+export const claudeKeySet = (): boolean => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+const claudeEndpoint = (): Endpoint => ({
+  kind: 'claude', chatUrl: '', modelsUrl: '', model: config.claudeModel, hosted: true, preset: 'claude',
+  warning: 'Claude: chat text is sent to Anthropic, a third party; emails, phone numbers and links are redacted first.',
+});
+
 /** What the server will talk to right now, or null (rules brain). */
 function currentEndpoint(): Endpoint | null {
   switch (config.llmProvider) {
     case 'off': return null;
     case 'ollama': return ollamaEndpoint(config.llmBaseUrl);
     case 'openai': return openaiEndpoint(false).ep ?? null;
+    case 'claude': return claudeKeySet() ? claudeEndpoint() : null;
     default: return autoActive;
   }
 }
@@ -225,6 +232,7 @@ function headers(): Record<string, string> {
 interface ProbeResult { reachable: boolean | null; available: boolean; note: string }
 
 async function probeEndpoint(ep: Endpoint, ms: number): Promise<ProbeResult> {
+  if (ep.kind === 'claude') return probeClaude(ep, ms);
   if (!ep.modelsUrl) return { reachable: null, available: true, note: 'ok (probe skipped: HD_LLM_MODELS_PATH is empty)' };
   try {
     const res = await fetchWithTimeout(ep.modelsUrl, { headers: headers() }, ms);
@@ -242,7 +250,7 @@ async function probeEndpoint(ep: Endpoint, ms: number): Promise<ProbeResult> {
 function publish(ep: Endpoint | null, r: ProbeResult, note: string): LlmStatus {
   const prev = status;
   const provider = ep?.kind ?? (config.llmProvider === 'auto' ? 'none' : config.llmProvider);
-  if (ep?.kind === 'openai') warm = true;
+  if (ep?.kind === 'openai' || ep?.kind === 'claude') warm = true;
   else if (!ep || prev.provider !== 'ollama') warm = false;
   status = {
     provider, model: ep?.model ?? config.llmModel, available: !!ep && r.available, checkedAt: Date.now(), note,
@@ -274,7 +282,20 @@ export async function probeLlm(maxAgeMs = 0): Promise<LlmStatus> {
     const r = await probeEndpoint(ep, 2500);
     return publish(ep, r, r.note);
   }
-  // auto: local Ollama first (short timeout), then a configured OpenAI-compatible endpoint, else the rules brain
+  if (mode === 'claude') {
+    const need = 'HD_LLM=claude needs ANTHROPIC_API_KEY in the environment';
+    if (!claudeKeySet()) return publish(null, { reachable: null, available: false, note: need }, need);
+    const ep = claudeEndpoint();
+    const r = await probeEndpoint(ep, 6000);
+    return publish(ep, r, r.note);
+  }
+  // auto: Claude when the operator put a key in the environment, else local Ollama first
+  if (claudeKeySet()) {
+    const ep = claudeEndpoint();
+    const r = await probeEndpoint(ep, 6000);
+    if (r.available) { autoActive = ep; return publish(ep, r, r.note); }
+  }
+  // local Ollama first (short timeout), then a configured OpenAI-compatible endpoint, else the rules brain
   const local = ollamaEndpoint(config.ollamaUrl);
   const lp = await probeEndpoint(local, 1200);
   if (lp.available) { autoActive = local; return publish(local, lp, lp.note); }
@@ -333,6 +354,10 @@ export async function* streamChat(messages: LlmMessage[], opts: ChatOpts = {}): 
     if (firstTimer) { clearTimeout(firstTimer); firstTimer = undefined; }
   };
   try {
+    if (ep.kind === 'claude') {
+      for await (const t of streamClaude(ep, sent, opts, ctl.signal, gotToken)) yield t;
+      return;
+    }
     const ollama = ep.kind === 'ollama';
     const res = await fetch(ep.chatUrl, {
       method: 'POST',
@@ -379,6 +404,64 @@ export async function completeJson<T>(messages: LlmMessage[], opts: ChatOpts = {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Claude (official SDK, loaded only when used)
+// ---------------------------------------------------------------------------------------------
+type ClaudeSdk = typeof import('@anthropic-ai/sdk');
+let claudeClient: InstanceType<ClaudeSdk['default']> | null = null;
+/** tests swap this for a fake client */
+export const claudeHooks: { client: unknown } = { client: null };
+
+async function claude(): Promise<InstanceType<ClaudeSdk['default']>> {
+  if (claudeHooks.client) return claudeHooks.client as InstanceType<ClaudeSdk['default']>;
+  if (!claudeClient) {
+    const { default: Anthropic } = await import('@anthropic-ai/sdk');
+    claudeClient = new Anthropic(); // credentials come from the environment
+  }
+  return claudeClient;
+}
+
+async function probeClaude(ep: Endpoint, ms: number): Promise<ProbeResult> {
+  try {
+    const client = await claude();
+    await client.models.retrieve(ep.model, {}, { timeout: ms, maxRetries: 0 });
+    return { reachable: true, available: true, note: 'ok' };
+  } catch (e) {
+    const code = (e as { status?: number }).status;
+    if (code === 401 || code === 403) return { reachable: true, available: false, note: 'Claude rejected the key (check ANTHROPIC_API_KEY)' };
+    if (code === 404) return { reachable: true, available: false, note: `Claude does not know model ${ep.model} (check HD_CLAUDE_MODEL)` };
+    return { reachable: !!code, available: false, note: `Claude unreachable: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** System turns go to the top-level system field; the rest must start with a user turn. */
+export function toClaudeMessages(messages: LlmMessage[], json: boolean): { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> } {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content);
+  if (json) system.push('Reply with one JSON object and nothing else: no prose, no code fence.');
+  const rest = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+  if (!rest.length || rest[0].role !== 'user') rest.unshift({ role: 'user', content: '(start)' });
+  return { system: system.join('\n\n'), messages: rest };
+}
+
+async function* streamClaude(ep: Endpoint, messages: LlmMessage[], opts: ChatOpts, signal: AbortSignal, alive: () => void): AsyncGenerator<string> {
+  const client = await claude();
+  const shaped = toClaudeMessages(messages, !!opts.json);
+  // Thinking is always on for this model family and shares max_tokens with the answer, so the cap is far above the answer size.
+  const stream = client.beta.messages.stream({
+    model: ep.model, max_tokens: Math.max(8000, (opts.maxTokens ?? 400) * 8),
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    output_config: { effort: config.claudeEffort },
+    ...(shaped.system ? { system: shaped.system } : {}),
+    messages: shaped.messages,
+  }, { signal });
+  for await (const event of stream) {
+    alive(); // thinking counts as progress: the first text token can come late
+    if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') yield event.delta.text;
+  }
+  const final = await stream.finalMessage();
+  if (final.stop_reason === 'refusal') throw new Error('claude declined this request');
 }
 
 async function* readNdjson(body: ReadableStream<Uint8Array>, pick: (o: unknown) => string): AsyncGenerator<string> {

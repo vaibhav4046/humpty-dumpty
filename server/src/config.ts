@@ -17,7 +17,10 @@ export const config = {
   dataDir: env('HD_DATA_DIR', resolve(root, 'data')),
   webDist: resolve(root, 'web', 'dist'),
   /** 'auto' (probe local Ollama, then an OpenAI-compatible endpoint if configured, else the rules brain) | 'ollama' (native /api/chat) | 'openai' (any OpenAI-compatible server) | 'off' (offline brain only) */
-  llmProvider: env('HD_LLM', 'auto') as 'auto' | 'ollama' | 'openai' | 'off',
+  llmProvider: env('HD_LLM', 'auto') as 'auto' | 'ollama' | 'openai' | 'claude' | 'off',
+  /** Claude through the official SDK. The SDK reads ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) itself; the key is never stored here. */
+  claudeModel: env('HD_CLAUDE_MODEL', 'claude-opus-5-5'),
+  claudeEffort: env('HD_CLAUDE_EFFORT', 'low') as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
   llmBaseUrl: env('HD_LLM_URL', 'http://localhost:11434'),
   llmModel: env('HD_LLM_MODEL', 'qwen3.5:4b'),
   llmApiKey: env('HD_LLM_KEY', ''),
