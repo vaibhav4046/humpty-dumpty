@@ -108,3 +108,14 @@ test('ollama-only and off modes never touch the local model', async () => {
 test('localResolvable reports whether @huggingface/transformers can be resolved (no import)', () => {
   assert.equal(typeof localResolvable(), 'boolean');
 });
+
+test('local: a slow model load stalls only the first caller, not a whole shortlist of embeds', async () => {
+  const db = openDb(':memory:');
+  embedHooks.loader = () => new Promise(() => { /* never finishes: a stuck model download */ });
+  embedHooks.waitMs = 150;
+  config.embedProvider = 'local';
+  const t0 = Date.now();
+  for (let i = 0; i < 40; i++) assert.equal(await embed(db, `candidate ${i}`), null);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 1000, `40 embeds took ${ms} ms; each one waited for the model`);
+});

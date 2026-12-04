@@ -111,8 +111,9 @@ async function viaLocal(db: Db, text: string): Promise<number[] | null> {
   const key = keyOf(`local:${config.embedLocalModel}`, text);
   const cached = cacheGet(db, key); // vectors computed earlier are usable even while the model is not loaded
   if (cached) return cached;
-  if (local.state !== 'ready') {
-    // never block a request on a model download: wait briefly (covers a warm disk cache), else TF-IDF this time
+  if (local.state === 'loading') return null; // another request already waited; do not stack waits (a shortlist embeds one candidate after another)
+  if (local.state === 'idle') {
+    // never block a request on a model download: the FIRST caller waits briefly (covers a warm disk cache), everyone else gets TF-IDF
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([startLocal(), new Promise<void>((r) => { timer = setTimeout(r, embedHooks.waitMs); })]);
     clearTimeout(timer);
