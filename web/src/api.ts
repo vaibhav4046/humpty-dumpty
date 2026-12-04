@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
     credentials: 'same-origin',
@@ -32,6 +32,8 @@ const get = <T>(p: string): Promise<T> => request<T>('GET', p);
 const post = <T>(p: string, b: unknown = {}): Promise<T> => request<T>('POST', p, b);
 const put = <T>(p: string, b: unknown): Promise<T> => request<T>('PUT', p, b);
 const del = <T>(p: string): Promise<T> => request<T>('DELETE', p);
+/** For api.candidate.ts: same helpers, same errors. */
+export { get, post, put, del };
 
 /** POST and consume a text/event-stream of ChatEvents. */
 export async function streamChat(path: string, body: unknown, onEvent: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
@@ -117,6 +119,7 @@ export const api = {
   verify: (token: string) => post<{ ok: true }>('/api/auth/verify', { token }),
   resendVerification: () => post<{ ok: true; already?: boolean }>('/api/auth/resend-verification'),
   deleteAccount: (password: string) => request<{ ok: true }>('DELETE', '/api/me', { password }),
+  changePassword: (current: string, next: string) => post<{ ok: true }>('/api/me/password', { current, next }),
   outbox: () => get<{ emails: OutboxEmail[] }>('/api/outbox'),
   scanJobs: () => post<{ results: Array<{ source: string; fetched: number; added: number; error?: string }> }>('/api/jobs/scan'),
 

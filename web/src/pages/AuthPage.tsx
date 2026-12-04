@@ -1,15 +1,11 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ApiError } from '../api';
 import { useAuth } from '../auth';
 import { EmailNotice } from '../components/chrome/EmailNotice';
 import { PixelButton } from '../pixel/ui/PixelButton';
 import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { Sprite } from '../pixel';
-
-// Same wording whether or not the address is taken, so the form does not confirm that an account exists.
-const DUPLICATE_SIGNUP = 'We could not create that account. If you already have one, log in or reset your password.';
 
 export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const { user, login, signup } = useAuth();
@@ -33,7 +29,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       const u = mode === 'login' ? await login(email, password) : await signup({ email, name, password, role });
       nav(u.role === 'candidate' ? '/humpty' : '/dumpty', { replace: true });
     } catch (err) {
-      setError(mode === 'signup' && err instanceof ApiError && err.status === 409 ? DUPLICATE_SIGNUP : err instanceof Error ? err.message : 'something went wrong');
+      setError(err instanceof Error ? err.message : 'something went wrong');
     } finally {
       setBusy(false);
     }

@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { EmailNotice } from '../components/chrome/EmailNotice';
+import { validatePasswordChange } from '../components/chrome/passwordForm';
+import type { PasswordErrors } from '../components/chrome/passwordForm';
 import { emailConfigured, emailIsOff, emailStatusLabel } from '../components/chrome/status';
 import { useHealth } from '../hooks/useHealth';
 import { PixelButton } from '../pixel/ui/PixelButton';
@@ -91,6 +93,36 @@ export function VerifyPage() {
   );
 }
 
+function ChangePasswordPanel() {
+  const [f, setF] = useState({ current: '', next: '', confirm: '' });
+  const [fieldErrors, setFieldErrors] = useState<PasswordErrors>({});
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => { setF({ ...f, [k]: e.target.value }); setDone(false); };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(''); setDone(false);
+    const errs = validatePasswordChange(f);
+    setFieldErrors(errs);
+    if (Object.keys(errs).length) return;
+    setBusy(true);
+    try { await api.changePassword(f.current, f.next); setF({ current: '', next: '', confirm: '' }); setDone(true); } catch (err) { setError(errText(err)); } finally { setBusy(false); }
+  };
+  return (
+    <PixelPanel title="Change password" tone="glass">
+      <form className="stack" onSubmit={submit} noValidate>
+        <PixelInput label="Current password" type="password" value={f.current} onChange={set('current')} autoComplete="current-password" error={fieldErrors.current} />
+        <PixelInput label="New password" type="password" value={f.next} onChange={set('next')} autoComplete="new-password" hint="At least 8 characters. Other devices will be signed out." error={fieldErrors.next} />
+        <PixelInput label="Confirm new password" type="password" value={f.confirm} onChange={set('confirm')} autoComplete="new-password" error={fieldErrors.confirm} />
+        {error && <p className="err" role="alert">{error}</p>}
+        {done && <p role="status" className="small">Password changed. This device stays signed in; every other device was signed out.</p>}
+        <div className="row"><PixelButton type="submit" loading={busy}>Change password</PixelButton></div>
+      </form>
+    </PixelPanel>
+  );
+}
+
 export function AccountPage() {
   const { user, logout, refresh } = useAuth();
   const nav = useNavigate();
@@ -123,6 +155,8 @@ export function AccountPage() {
         {!user.verified && <PixelButton size="sm" variant="secondary" onClick={() => void resend()}>Resend confirmation</PixelButton>}
         {msg && <p role="status" className="small">{msg}</p>}
       </PixelPanel>
+
+      <ChangePasswordPanel />
 
       <PixelPanel title="Your data" tone="glass">
         <p className="small">Download everything this service holds about you as one JSON file: profile, tracker, votes, intros, messages, emails{user.role === 'company' ? ', roles and pipelines' : ''}.</p>

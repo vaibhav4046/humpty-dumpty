@@ -32,7 +32,7 @@ export interface RouteInfo {
 }
 
 const HUMPTY_TABS: Record<string, string> = {
-  home: 'Home', explore: 'Explore', chat: 'Chat', tracker: 'Tracker', intros: 'Introductions', mock: 'Mock interview', salary: 'Salary check',
+  home: 'Home', explore: 'Explore', chat: 'Chat', tracker: 'Tracker', intros: 'Introductions', mock: 'Mock interview', salary: 'Salary check', settings: 'Settings',
 };
 const DUMPTY_TABS: Record<string, string> = { brief: 'Brief', candidates: 'Candidates', pipeline: 'Pipeline', settings: 'Fairness and hooks' };
 
