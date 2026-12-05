@@ -1,4 +1,5 @@
 // Audit log of automated decisions: what is recorded, who can read it, that it cannot be edited, and that erasure keeps it honest.
+import { verifyRoleCompany } from './hiring.testkit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Hono } from 'hono';
@@ -62,6 +63,7 @@ async function scenario() {
   const role = repo.createRole(w.db, { id: boss.id, email: boss.email, name: boss.name, role: 'company' }, 'Senior Backend Engineer', 'Crumb AI');
   repo.saveBrief(w.db, role.id, { ...emptyBrief('Senior Backend Engineer'), seniority: 'senior', levelKnown: true, skills: ['Go', 'PostgreSQL'], criteria: [{ id: 'c1', label: 'Go', weight: 5, must: true }], location: 'London', remote: 'hybrid', completeness: 0.9 });
   repo.setRoleListed(w.db, role.id, true);
+  verifyRoleCompany(w.db, role.id);
   return { ...w, admin, boss, alice, roleId: role.id };
 }
 

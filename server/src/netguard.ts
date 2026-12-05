@@ -60,6 +60,22 @@ export function isPrivateIp(ip: string): boolean {
   return h.every((x) => x === 0) || (h.slice(0, 7).every((x) => x === 0) && h[7] === 1);
 }
 
+/**
+ * Link-local and cloud metadata addresses (169.254.0.0/16, fe80::/10, Alibaba's 100.100.100.200, AWS's fd00:ec2::254, and the same
+ * carried in ::ffff:v4). Blocked even when an operator allows private model servers (HD_ALLOW_PRIVATE_LLM): no model server lives there,
+ * cloud credentials do.
+ */
+export function isLinkLocalOrMetadata(ip: string): boolean {
+  const bare = ip.replace(/^\[|\]$/g, '');
+  const v4 = (n: number | null): boolean => n === null || (n >>> 16) === 0xa9fe || n === 0x646464c8; // 169.254/16, 100.100.100.200
+  if (isIP(bare) === 4) return v4(v4ToInt(bare));
+  const h = v6Hextets(bare);
+  if (!h) return true;
+  if (h.slice(0, 5).every((x) => x === 0) && h[5] === 0xffff) return v4(((h[6] << 16) | h[7]) >>> 0);
+  if ((h[0] & 0xffc0) === 0xfe80) return true;
+  return h[0] === 0xfd00 && h[1] === 0x0ec2 && h.slice(2, 7).every((x) => x === 0) && h[7] === 0x254;
+}
+
 // ---------------- DNS-rebinding-proof fetch ----------------
 // A guard that resolves a name, checks the answer and then lets the HTTP client resolve it again can be fooled by a DNS server that
 // answers "public" the first time and "127.0.0.1" the second. guardedFetch has no second resolution: the address that is checked is

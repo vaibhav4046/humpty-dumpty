@@ -84,3 +84,45 @@ test('CV API: preview does not save, apply saves facts only, bad text is rejecte
   assert.equal((await call('POST', '/api/humpty/cv', { text: 'too short', apply: true })).status, 400);
   assert.equal((await call('POST', '/api/humpty/cv', { text: 'lorem ipsum dolor sit amet '.repeat(10), apply: true })).status, 400);
 });
+
+// regression: importing Humpty's own tailored CV (text or its PDF) read "Backend Engineer at HIGHLIGHTS"
+test('section headings are never a title, company or role: the tailored CV round-trips, as text and in PDF line shape', async () => {
+  const { tailor } = await import('./tailor.ts');
+  const { mkJob } = await import('./ingest-testkit.ts');
+  const profile = {
+    headline: '', summary: '', currentTitle: 'Backend Engineer', currentCompany: 'Lantern Pay', yearsExperience: 7, seniority: 'senior' as const,
+    skills: ['Go', 'PostgreSQL', 'Docker'], industries: [], location: 'Leeds', remotePref: 'hybrid' as const, salaryMin: null, salaryMax: null,
+    currency: 'GBP', goals: [], dealbreakers: [], openness: 'active' as const, completeness: 1,
+    experience: [
+      { title: 'Software Engineer', company: 'Brightside', period: '2016 - 2019', bullets: ['Moved the billing jobs from cron to a Go worker pool'] },
+      { title: 'Backend Engineer', company: 'Lantern Pay', period: 'Mar 2020 - Present' }, // no bullets: the next line is a heading
+    ],
+    leadershipEvidence: ['Cut p99 latency of the order API from 900ms to 120ms'],
+    education: ['BSc Computer Science, University of Leeds (2012 - 2015)'],
+  };
+  const { cv } = await tailor({ profile, name: 'Ada Example', job: mkJob({ id: 'j1', title: 'Go Engineer', description: 'Go and PostgreSQL, latency work', skills: ['Go'] }) });
+  assert.match(cv, /\nHIGHLIGHTS\n/, 'the fixture really has the heading that was misread');
+  const pdfShape = cv.split('\n').filter((l) => l.trim()).join('\n'); // pdf.js gives one line per text line and no blank lines
+  const HEADING = /^(highlights|summary|experience|skills|education|projects|certifications)$/i;
+  for (const text of [cv, pdfShape]) {
+    const r = parseCv(text, NOW);
+    assert.equal(r.patch.currentTitle, 'Backend Engineer');
+    assert.equal(r.patch.currentCompany, 'Lantern Pay');
+    assert.deepEqual(r.patch.experience?.map((x) => [x.title, x.company]), [['Backend Engineer', 'Lantern Pay'], ['Software Engineer', 'Brightside']]);
+    for (const f of r.found) assert.doesNotMatch(f.value, /\b(?:at )?(?:HIGHLIGHTS|SUMMARY|EXPERIENCE|EDUCATION)\b/, `${f.field}: ${f.value}`);
+    for (const x of r.patch.experience ?? []) { assert.doesNotMatch(x.title, HEADING); assert.doesNotMatch(x.company, HEADING); }
+  }
+  // any case, with or without a colon, right after a role that has no company
+  for (const h of ['HIGHLIGHTS', 'Highlights:', 'summary', 'EXPERIENCE:', 'Skills', 'education:', 'PROJECTS', 'Certifications:']) {
+    const r = parseCv(`Jo Bloggs\nWORK\nPlatform Engineer (2019 - present)\n${h}\n- Ran the Kubernetes clusters for twelve product teams\nSKILLS: Go, Kubernetes`, NOW);
+    assert.equal(r.patch.currentTitle, 'Platform Engineer', h);
+    assert.equal(r.patch.currentCompany, undefined, `${h} is not a company`);
+    assert.deepEqual(r.patch.experience?.map((x) => x.company), [''], h);
+  }
+});
+
+test('chat path: a heading after "with"/"at" is not taken as the company', async () => {
+  const { companyFromText } = await import('./skills.ts');
+  assert.equal(companyFromText('I worked with\nHIGHLIGHTS'), null);
+  assert.equal(companyFromText('Backend engineer at Lantern Pay'), 'Lantern Pay');
+});

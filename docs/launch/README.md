@@ -30,7 +30,7 @@ Do these first. Several drafts say things that are only true once they are done.
 6. **Check CI is green** on the commit you are advertising, and that private vulnerability reporting is on (it was on 2026-12-04).
 7. **Set an email or other contact in `CODE_OF_CONDUCT.md`** if you want one other than GitHub private reporting.
 8. **Decide the wording about the Jack & Jill research.** The README's "Where the idea came from" says the design used public pages, press coverage and ordinary use of their candidate product as a signed-in user, because `docs/research/jackandjill-map.md` says the owner did that. Check that sentence is exactly true before you post, and change it if it is not.
-9. **Decide how you will describe how it was built.** If AI tools wrote part of the code, say so plainly when asked (and up front where a community's rules require it). Commenters will ask, and a straight answer costs less than a denial that gets picked apart. The drafts do not mention it either way.
+9. **Decide how you will describe how it was built.** If AI tools wrote part of the code, say so plainly when asked (and up front where a community's rules require it). Commenters will ask, and a straight answer costs less than a denial that gets picked apart. The Show HN draft states it factually (AI coding tools wrote much of the code; the author reviewed, tested and directed it); the other drafts do not mention it, so add a line where a community requires it.
 10. Make sure you can be online and reading for the first 3 to 4 hours after each post.
 
 ## Posting order

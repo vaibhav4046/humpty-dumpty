@@ -1,4 +1,5 @@
 // Federation: two in-process instances wired through a fake fetch. Nothing here touches the real network.
+import { verifyRoleCompany } from './hiring.testkit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Hono } from 'hono';
@@ -104,6 +105,7 @@ async function pair() {
   const bob = await addCandidate(a, { email: 'bob@example.com', name: 'Bob Builder', discoverable: true, share: false });
   const carol = await addCandidate(a, { email: 'carol@example.com', name: 'Carol Hidden', discoverable: false, share: true });
   const roleId = listedRole(b, { id: boss.id, email: 'boss@example.com', name: 'Boss B' });
+  verifyRoleCompany(b.db, roleId);
   return { a, b, adminA, boss, alice, bob, carol, roleId };
 }
 const link = async (admin: Client, url: string): Promise<Json> => admin.req('POST', '/api/admin/federation/peers', { url });
@@ -154,7 +156,10 @@ test('end to end: sync roles, match, cross-instance intro, candidate accepts, co
   assert.ok(['Excellent', 'Strong', 'Good'].includes(cands[0].fit), `fit ${cands[0].fit}`);
   assert.equal(JSON.stringify(cands).includes('Alice'), false, 'blind: no name');
 
-  // intro request: B -> A
+  // intro request: B -> A (only under a verified company)
+  b.db.run('UPDATE roles SET company_id = NULL WHERE id = ?', roleId);
+  assert.equal((await boss.c.req('POST', `/api/federation/roles/${roleId}/candidates/${cands[0].cardId}/intro`, {})).status, 403);
+  verifyRoleCompany(b.db, roleId);
   const sent = await boss.c.req('POST', `/api/federation/roles/${roleId}/candidates/${cands[0].cardId}/intro`, {});
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   assert.equal(sent.body.intro.status, 'requested');

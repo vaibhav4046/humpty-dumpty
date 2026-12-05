@@ -5,14 +5,17 @@ import type { CandidateProfile, FitLabel, Job, PipelineStage, User } from '../..
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { draftPitch } from './brain/brief.ts';
-import { embed } from './embed.ts';
+import { embed, embedCached } from './embed.ts';
 import { logSignal, learnedAdjust } from './learn.ts';
 import { guardedFetch, isPrivateIp } from './netguard.ts';
 import type { Resolver } from './netguard.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
-import { getUserSettings } from './settings.ts';
-import { hash32, joinList } from './text.ts';
+import { getUserSettings, inQuietHours } from './settings.ts';
+import { hash32, joinList, uid } from './text.ts';
+import { VERIFY_FIRST, verifiedCompany } from './pipeline.ts';
+import { candidateJobs, deliverNotice, markNotified, notifiable, notifiedSet } from './candidateJobs.ts';
+import { mailEnabled } from './mailer.ts';
 
 // ---------------- webhooks (SSRF-guarded) ----------------
 
@@ -30,20 +33,47 @@ export async function isPublicHttpUrl(raw: string, resolve: Resolver = (h) => lo
   }
 }
 
-export async function fireWebhooks(db: Db, ownerId: string, event: string, payload: unknown, send: typeof guardedFetch = guardedFetch): Promise<void> {
-  const hooks = db.all<{ url: string; secret: string }>('SELECT url, secret FROM webhooks WHERE owner_id = ?', ownerId);
+/** Waits between delivery attempts: up to 3 retries after the first try. Tests pass zeros. */
+export const WEBHOOK_BACKOFF_MS = [1_000, 4_000, 16_000];
+const retryable = (status: number): boolean => status >= 500 || status === 408 || status === 429;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** One signed delivery with retries, logged in webhook_deliveries (status delivered / failed / blocked, attempts, last HTTP status or error). */
+const KEEP_DELIVERIES = 200;
+
+async function deliverWebhook(db: Db, ownerId: string, h: { id: string; url: string; secret: string }, event: string, body: string, send: typeof guardedFetch, backoffMs: number[]): Promise<void> {
+  const id = uid('whd_');
+  const now = new Date().toISOString();
+  db.run('INSERT INTO webhook_deliveries (id, webhook_id, owner_id, event, status, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)', id, h.id, ownerId, event, 'pending', now, now);
+  // keep the log bounded: the newest KEEP_DELIVERIES per account (the API shows the last 50)
+  db.run('DELETE FROM webhook_deliveries WHERE owner_id = ? AND id NOT IN (SELECT id FROM webhook_deliveries WHERE owner_id = ? ORDER BY created_at DESC LIMIT ?)', ownerId, ownerId, KEEP_DELIVERIES);
+  const done = (status: string, attempts: number, http: number | null, error: string): void =>
+    db.run('UPDATE webhook_deliveries SET status = ?, attempts = ?, http_status = ?, error = ?, updated_at = ? WHERE id = ?', status, attempts, http, error.slice(0, 300), new Date().toISOString(), id);
+  if (!(await isPublicHttpUrl(h.url))) return done('blocked', 0, null, 'not a public http(s) address');
+  const sig = createHmac('sha256', h.secret).update(body).digest('hex');
+  let http: number | null = null;
+  let error = '';
+  for (let attempt = 1; attempt <= backoffMs.length + 1; attempt++) {
+    try {
+      const res = await send(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event, 'x-hd-delivery': id }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) }); // guardedFetch checks the address again at connect time and never follows a redirect
+      void res.body?.cancel();
+      http = res.status;
+      error = res.ok ? '' : `HTTP ${res.status}`;
+      if (res.ok) return done('delivered', attempt, http, '');
+      if (!retryable(res.status)) return done('failed', attempt, http, error);
+    } catch (e) {
+      http = null;
+      error = e instanceof Error ? e.message : 'network error';
+    }
+    if (attempt <= backoffMs.length) await sleep(backoffMs[attempt - 1]);
+  }
+  done('failed', backoffMs.length + 1, http, error);
+}
+
+export async function fireWebhooks(db: Db, ownerId: string, event: string, payload: unknown, send: typeof guardedFetch = guardedFetch, backoffMs: number[] = WEBHOOK_BACKOFF_MS): Promise<void> {
+  const hooks = db.all<{ id: string; url: string; secret: string }>('SELECT id, url, secret FROM webhooks WHERE owner_id = ?', ownerId);
   const body = JSON.stringify({ event, at: new Date().toISOString(), data: payload });
-  await Promise.all(
-    hooks.map(async (h) => {
-      try {
-        if (!(await isPublicHttpUrl(h.url))) return;
-        const sig = createHmac('sha256', h.secret).update(body).digest('hex');
-        void (await send(h.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hd-signature': `sha256=${sig}`, 'x-hd-event': event }, body, redirect: 'manual', signal: AbortSignal.timeout(5000) })).body?.cancel(); // guardedFetch checks the address again at connect time and never follows a redirect
-      } catch {
-        /* best-effort delivery */
-      }
-    }),
-  );
+  await Promise.all(hooks.map((h) => deliverWebhook(db, ownerId, h, event, body, send, backoffMs).catch(() => undefined))); // never breaks the caller
   if (config.slackWebhook) {
     try {
       if (await isPublicHttpUrl(config.slackWebhook)) {
@@ -57,6 +87,9 @@ export async function fireWebhooks(db: Db, ownerId: string, event: string, paylo
 
 // ---------------- consent-based introductions ----------------
 
+/** The introduction may not be sent (403): the role is not tied to a company its owner verified. */
+export class IntroBlocked extends Error {}
+
 export const SEED_INTRO_DELAY_MS = Number(process.env.HD_SEED_INTRO_MS ?? 4000);
 
 export async function requestIntro(db: Db, owner: User, roleId: string, candidateId: string): Promise<repo.IntroRow> {
@@ -66,15 +99,17 @@ export async function requestIntro(db: Db, owner: User, roleId: string, candidat
   if (!cand) throw new Error('candidate not found');
   const existing = repo.getIntro(db, roleId, candidateId);
   if (existing) return existing;
-  const pitch = role.brief.pitch || draftPitch(role.brief, role.company);
   const isReal = !!cand.userId;
+  // a real person is only ever contacted under a company name the employer has proved they control; demo people need no proof
+  if (isReal && !verifiedCompany(db, role)) throw new IntroBlocked(VERIFY_FIRST);
+  const pitch = role.brief.pitch || draftPitch(role.brief, role.company);
   // simulated Humpty for seeded demo people decides after a short delay; real candidates decide themselves
   const decideAt = isReal ? null : Date.now() + SEED_INTRO_DELAY_MS + (hash32(candidateId) % 2000);
   const intro = repo.createIntro(db, roleId, candidateId, pitch, decideAt);
   repo.setStage(db, roleId, candidateId, 'intro_requested');
   if (isReal && cand.email) {
     repo.sendMail(db, cand.userId, cand.email, `Dumpty has an introduction for you: ${role.title} at ${role.company}`,
-      `Humpty here. ${role.company} would like to meet you for a ${role.title} role.\n\nWhat they said:\n${pitch}\n\nOpen Humpty's intros to say yes or no. Nothing about you is shared unless you say yes.`, 'pitch');
+      `Humpty here. ${role.company} (a verified company) would like to meet you for a ${role.title} role.\n\nWhat they said:\n${pitch}\n\nOpen Humpty's intros to say yes or no. Nothing about you is shared unless you say yes.`, 'pitch');
   }
   void fireWebhooks(db, owner.id, 'intro.requested', { roleId, candidateId });
   return intro;
@@ -156,16 +191,20 @@ function digestDue(db: Db, digest: 'off' | 'daily' | 'weekly', lastKey: string, 
 export async function runCandidateDigest(db: Db, user: User, force = false, now = Date.now()): Promise<number> {
   const cand = repo.getOrCreateCandidate(db, user);
   if (cand.profile.completeness < 0.5) return 0;
+  const s = getUserSettings(db, user.id);
+  // with autopilot on, autopilot is the one notification path; the digest only runs when asked for ("send me one now")
+  if (!force && s.autopilot.enabled) return 0;
   const lastKey = `digest_last:${user.id}`;
-  if (!force && !digestDue(db, getUserSettings(db, user.id).notifications.digest, lastKey, now)) return 0;
-  const key = `digest_jobs:${user.id}`;
-  const sent = sentSet(db, key);
-  const ms = await matchJobs(cand.profile, repo.allJobs(db), { embed: (t) => embed(db, t), learned: learnedAdjust(db, user.id), min: 60, limit: 20 });
-  const fresh = ms.filter((m) => force || !sent.has(m.job.id)).slice(0, 3);
+  if (!force && (!digestDue(db, s.notifications.digest, lastKey, now) || inQuietHours(s.notifications.quietHours, now))) return 0;
+  const sent = notifiedSet(db, user.id);
+  // the same filter autopilot uses: no voted-down, tracked, too-old or sponsorship-refusing jobs, and the person's minimum fit
+  const { jobs, votes } = candidateJobs(db, user.id, cand.profile, s, now);
+  const ms = await matchJobs(cand.profile, jobs, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned: learnedAdjust(db, user.id), min: 60, limit: 20 });
+  const fresh = notifiable(ms, votes, s.notifications.minFit).filter((m) => force || !sent.has(m.job.id)).slice(0, 3);
   if (!fresh.length) return 0;
   const lines = fresh.map((m) => `- ${m.job.title} at ${m.job.company} (${m.fit}, ${m.score}%): ${m.reasons[0] ?? ''}`).join('\n');
-  repo.sendMail(db, user.id, user.email, `Humpty found ${fresh.length} role${fresh.length > 1 ? 's' : ''} worth your time`, `Hi ${user.name.split(' ')[0]},\n\n${lines}\n\nOpen your matches to say yes or no. I get sharper with every answer.`, 'digest');
-  db.kvSet(key, JSON.stringify([...sent, ...fresh.map((m) => m.job.id)]));
+  deliverNotice(db, user, s, `Humpty found ${fresh.length} role${fresh.length > 1 ? 's' : ''} worth your time`, `Hi ${user.name.split(' ')[0]},\n\n${lines}\n\nOpen your matches to say yes or no. I get sharper with every answer.`, mailEnabled(), now);
+  markNotified(db, user.id, fresh.map((m) => m.job.id));
   db.kvSet(lastKey, String(now));
   return fresh.length;
 }
@@ -215,7 +254,7 @@ export async function searchForRole(db: Db, roleId: string) {
   const byId = new Map(recs.map((r) => [r.id, r.profile]));
   const feedback = fb.flatMap((f) => { const p = byId.get(f.candidateId); return p ? [{ candidate: p as CandidateProfile, action: f.action }] : []; });
   return matchCandidates(role.brief, recs, {
-    embed: (t) => embed(db, t), feedback, blind: role.blind, reveal: consentedIds(db, roleId), exclude: excludedNames(db, roleId), min: 38, limit: 40,
+    embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), feedback, blind: role.blind, reveal: consentedIds(db, roleId), exclude: excludedNames(db, roleId), min: 38, limit: 40,
   });
 }
 

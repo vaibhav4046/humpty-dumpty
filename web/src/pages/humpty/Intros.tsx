@@ -5,6 +5,13 @@ import { api } from '../../api';
 import { DemoBadge } from '../../components/chrome/DemoBadge';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelTag } from '../../pixel/ui/PixelTag';
+
+const STAGE_LABEL: Record<string, string> = {
+  saved: 'employer: shortlisted', intro_requested: 'employer: asked to meet you', intro_made: 'employer: introduced', screen: 'employer: screening',
+  interview: 'employer: interviewing', offer: 'employer: offer stage', hired: 'employer: hired', archived: 'employer: closed this', withdrawn: 'you withdrew',
+};
+/** The employer's pipeline stage for you, in plain words. */
+export const stageLabel = (s: string): string => STAGE_LABEL[s] ?? `employer: ${s.replace(/_/g, ' ')}`;
 import '../../styles/candidate.css';
 import { OPT_IN_LABEL } from './profileLogic';
 
@@ -73,7 +80,11 @@ function IntroItem({ intro, onChanged }: { intro: IntroX; onChanged(): void }) {
     <li className="card" data-intro={intro.status}>
       <div className="card__head">
         <h4>{card ? `${card.roleTitle} at ${card.company}` : intro.role ? `${intro.role.title} at ${intro.role.company}` : 'Introduction request'}</h4>
-        <div className="row"><DemoBadge isDemo={card?.isDemo === true} /><PixelTag tone={STATUS_TONE[intro.status]}>{STATUS_LABEL[intro.status]}</PixelTag></div>
+        <div className="row">
+          <DemoBadge isDemo={card?.isDemo === true} /><PixelTag tone={STATUS_TONE[intro.status]}>{STATUS_LABEL[intro.status]}</PixelTag>
+          {card?.verifiedCompany && <PixelTag tone="good">{card.verifiedCompany.domainMatch ? 'verified company' : `domain verified: ${card.verifiedCompany.domain}`}</PixelTag>}
+          {card?.stage && <PixelTag tone="info" data-testid="intro-stage">{stageLabel(card.stage)}</PixelTag>}
+        </div>
       </div>
       {card ? <CardFacts card={card} pending={intro.status === 'requested'} /> : <p className="small">{intro.pitch}</p>}
       {error && <p className="err" role="alert">{error}</p>}
@@ -98,7 +109,7 @@ function IntroItem({ intro, onChanged }: { intro: IntroX; onChanged(): void }) {
           )}
         </div>
       )}
-      {intro.status === 'withdrawn' && <p className="small" role="status">{message || card?.revokeNote || 'You withdrew. Details already shared cannot be taken back.'}</p>}
+      {intro.status === 'withdrawn' && <p className="small" role="status">{message || (card && !card.alreadyShared ? 'The employer withdrew this request before you answered. Nothing was shared.' : card?.revokeNote || 'You withdrew. Details already shared cannot be taken back.')}</p>}
     </li>
   );
 }

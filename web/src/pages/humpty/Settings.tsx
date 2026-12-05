@@ -150,6 +150,19 @@ export function SettingsTab() {
           <Switch label="Autopilot" checked={draft.autopilot.enabled} onChange={(v) => set((s) => { s.autopilot.enabled = v; })} hint={draft.autopilot.enabled ? 'On' : 'Off'} />
           <p className="small" style={{ margin: 0 }}><strong>What it does:</strong> in the background Humpty re-checks open jobs against your profile and, when it finds new matches you have not seen, sends you one grouped notification.</p>
           <p className="small" style={{ margin: 0 }}><strong>What it does NOT do:</strong> it never applies, asks for an introduction, messages an employer, shares your details or changes your profile. It only tells you. Nothing leaves without your yes.</p>
+          <fieldset className="hc-fieldset" disabled={!draft.autopilot.enabled} data-testid="autopilot-actions">
+            <legend className="small">Extra things autopilot may do for you (each one stays in this app)</legend>
+            <Switch label="Check a role is still open before telling me" checked={draft.autopilot.checkLiveness} onChange={(v) => set((s) => { s.autopilot.checkLiveness = v; })} hint="Reads only the public posting or job board (cached for hours). Closed roles are not announced." />
+            <label className="small">Pre-draft a tailored CV and cover letter for the top&nbsp;
+              <select className="px-input-inline" value={draft.autopilot.tailorTop} onChange={(e) => set((s) => { s.autopilot.tailorTop = Number(e.target.value); })}>
+                {[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n === 0 ? 'none' : n}</option>)}
+              </select>
+              &nbsp;new matches
+            </label>
+            <span className="small muted">Built only from your profile, saved under Tracker &gt; Drafts for you to read and correct, at most 3 a day. Never sent or submitted.</span>
+            <Switch label="Put jobs I like on my tracker" checked={draft.autopilot.autoTrackSaved} onChange={(v) => set((s) => { s.autopilot.autoTrackSaved = v; })} hint="Jobs you thumbs-up are added to your tracker as Saved." />
+          </fieldset>
+          <p className="small muted" style={{ margin: 0 }}>Follow-up reminders: when the follow-up date on a tracked application passes, Humpty reminds you once (respecting quiet hours) with a message you can send yourself.</p>
         </div>
       </PixelPanel>
 

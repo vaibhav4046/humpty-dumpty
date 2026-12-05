@@ -12,8 +12,8 @@ export function DocsPage() {
       <h1>How Humpty &amp; Dumpty works</h1>
       <h2>What this is</h2>
       <p>
-        A standalone, open-source rebuild of the <em>behaviour</em> that Jack &amp; Jill publicly describes: a candidate agent (Humpty), a hiring agent (Dumpty) and a consent-based introduction between them.
-        It was written from public pages only. No code or assets were copied, and the authenticated product was not inspected.
+        An independent, open-source project inspired by public descriptions of Jack &amp; Jill: a candidate agent (Humpty), a hiring agent (Dumpty) and a consent-based introduction between them.
+        It is not affiliated with them, and none of their code or assets is used.
       </p>
 
       <h2>Live status of this server</h2>

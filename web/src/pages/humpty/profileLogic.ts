@@ -86,3 +86,14 @@ export function modesText(p: Pick<CandidateProfile, 'remotePref' | 'remoteModes'
 export const DISCOVERABLE_ON = 'Employers can find you. You approve every intro before anything is shared.';
 export const DISCOVERABLE_OFF = 'No employer can find you yet. Humpty only matches you to jobs.';
 export const OPT_IN_LABEL = 'Let employers find me (you approve every intro)';
+
+/** Lines typed in the role editor (one achievement per line) -> the role list to send; blank lines dropped, bullet marks removed. */
+export function withBullets<T extends { bullets?: string[] }>(roles: T[], index: number, text: string): T[] {
+  const lines = [...new Set(text.split('\n').map((l) => l.replace(/^\s*[-*•·]\s*/, '').trim()).filter((l) => l.length >= 3))].slice(0, 8);
+  return roles.map((r, i) => {
+    if (i !== index) return r;
+    const rest = { ...r };
+    delete rest.bullets;
+    return (lines.length ? { ...rest, bullets: lines } : rest) as T;
+  });
+}

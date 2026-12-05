@@ -33,12 +33,16 @@ export interface TailorResult {
 
 const tokens = (s: string): string[] => s.toLowerCase().match(/[a-z0-9+#.]+/g) ?? [];
 
+/** The summary only when the candidate wrote or approved it. A generated summary is a paraphrase, never a source of facts. */
+const ownSummary = (p: CandidateProfile): string => (p.summaryByUser ? p.summary.trim() : '');
+const roleBullets = (p: CandidateProfile): string[] => (p.experience ?? []).flatMap((r) => r.bullets ?? []);
+
 /** Sources the checker may draw on: facts the candidate stated, never the job and never intent fields (goals, dealbreakers). */
 export function sourceParts(profile: CandidateProfile, name: string, cvText = ''): string[] {
   return [
-    name, profile.headline, profile.summary, profile.currentTitle, profile.currentCompany,
+    name, profile.headline, ownSummary(profile), profile.currentTitle, profile.currentCompany,
     profile.yearsExperience > 0 ? `${profile.yearsExperience} years` : '', profile.skills.join(', '), profile.industries.join(', '), profile.location,
-    ...(profile.experience ?? []).map((r) => `${r.title} ${r.company} ${r.period}`), ...(profile.education ?? []),
+    ...(profile.experience ?? []).map((r) => `${r.title} ${r.company} ${r.period}`), ...roleBullets(profile), ...(profile.education ?? []),
     ...(profile.leadershipEvidence ?? []), scrub(cvText),
   ];
 }
@@ -48,9 +52,9 @@ function bulletsFrom(cvText: string): string[] {
 }
 
 /** The highlights that bear on this job first. Candidate-written lines only, quoted as written. */
-function highlightsFor(profile: CandidateProfile, job: Job, cvText: string): string[] {
+export function highlightsFor(profile: CandidateProfile, job: Job, cvText = ''): string[] {
   const want = new Set([...job.skills.flatMap(tokens), ...tokens(job.title)].filter((t) => t.length > 2));
-  const pool = [...new Set([...bulletsFrom(cvText), ...(profile.leadershipEvidence ?? [])])];
+  const pool = [...new Set([...roleBullets(profile), ...bulletsFrom(cvText), ...(profile.leadershipEvidence ?? [])])];
   return pool
     .map((text, i) => ({ text, i, score: tokens(text).filter((t) => want.has(t)).length }))
     .sort((a, b) => b.score - a.score || a.i - b.i)
@@ -60,10 +64,11 @@ function highlightsFor(profile: CandidateProfile, job: Job, cvText: string): str
 const firstSentences = (s: string, n: number): string => (s.trim().match(/[^.!?]+[.!?]?/g) ?? []).slice(0, n).join('').trim();
 
 function summaryLine(p: CandidateProfile, matched: string[]): string {
-  if (p.summary.trim()) return firstSentences(p.summary, 2);
-  const years = p.yearsExperience > 0 ? ` with ${p.yearsExperience} years of experience` : '';
+  if (ownSummary(p)) return firstSentences(ownSummary(p), 2);
+  // total years stand on their own: "Senior X with 10 years" would read as 10 years AT that level
   const skills = matched.length ? `, working with ${joinList(matched, 4)}` : '';
-  return `${p.currentTitle || p.headline}${years}${skills}.${p.location ? ` Based in ${p.location}.` : ''}`.trim();
+  const years = p.yearsExperience > 0 ? ` ${p.yearsExperience} years' experience in total.` : '';
+  return `${p.currentTitle || p.headline}${skills}.${years}${p.location ? ` Based in ${p.location}.` : ''}`.trim();
 }
 
 function buildCv(p: CandidateProfile, name: string, matched: string[], highlights: string[]): string {
@@ -71,8 +76,19 @@ function buildCv(p: CandidateProfile, name: string, matched: string[], highlight
   const out = [name.toUpperCase(), [p.currentTitle || p.headline, p.location].filter(Boolean).join(' · '), ''];
   out.push('SUMMARY', summaryLine(p, matched), '');
   if (p.skills.length) out.push('SKILLS', ...(matched.length ? [`Relevant to this role: ${matched.join(', ')}`] : []), ...(rest.length ? [`${matched.length ? 'Also: ' : ''}${rest.join(', ')}`] : []), '');
-  if (p.experience?.length) out.push('EXPERIENCE', ...p.experience.map((r) => `${[r.title, r.company].filter(Boolean).join(' - ')}${r.period ? ` (${r.period})` : ''}`), '');
-  if (highlights.length) out.push('HIGHLIGHTS', ...highlights.map((h) => `- ${h.replace(/\.$/, '')}`), '');
+  const shown = new Set<string>();
+  if (p.experience?.length) {
+    out.push('EXPERIENCE');
+    for (const r of p.experience) {
+      out.push(`${[r.title, r.company].filter(Boolean).join(' - ')}${r.period ? ` (${r.period})` : ''}`);
+      // the role's approved lines, word for word; the ones that bear on this job first
+      const lines = [...(r.bullets ?? [])].sort((a, b) => Number(highlights.includes(b)) - Number(highlights.includes(a)));
+      for (const b of lines) { shown.add(b); out.push(`- ${b.replace(/\.$/, '')}`); }
+    }
+    out.push('');
+  }
+  const extra = highlights.filter((h) => !shown.has(h));
+  if (extra.length) out.push('HIGHLIGHTS', ...extra.map((h) => `- ${h.replace(/\.$/, '')}`), '');
   // the CV importer can file a stray "SKILLS: ..." line under education; it is not an education entry
   const edu = (p.education ?? []).filter((e) => !/^(?:key |core |technical )?(?:skills|technologies|tech stack|tools)\s*[:–-]/i.test(e));
   if (edu.length) out.push('EDUCATION', ...edu.map((e) => `- ${e}`), '');
@@ -80,8 +96,8 @@ function buildCv(p: CandidateProfile, name: string, matched: string[], highlight
 }
 
 function letterBody(p: CandidateProfile, matched: string[], highlights: string[]): string {
-  const years = p.yearsExperience > 0 ? ` with ${p.yearsExperience} years of experience` : '';
-  const who = p.currentTitle ? `I currently work as ${p.currentTitle}${p.currentCompany ? ` at ${p.currentCompany}` : ''}${years}.` : '';
+  const years = p.yearsExperience > 0 ? ` I have ${p.yearsExperience} years' experience in total.` : '';
+  const who = p.currentTitle ? `I currently work as ${p.currentTitle}${p.currentCompany ? ` at ${p.currentCompany}` : ''}.${years}` : '';
   const fit = matched.length ? `My work includes ${joinList(matched, 5)}, which this role asks for.` : '';
   const ex = highlights.slice(0, 2);
   return [[who, fit].filter(Boolean).join(' '), ...(ex.length ? ['A few things I have done:', ...ex.map((h) => `- ${h.replace(/\.$/, '')}`)] : []), 'I would welcome the chance to talk about how I can help the team.'].filter(Boolean).join('\n');

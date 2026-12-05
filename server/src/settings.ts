@@ -30,7 +30,13 @@ const notifications = z.object({
   quietHours,
 });
 const feed = z.object({ hideOlderThanDays: z.number().int().min(1).max(365).nullable(), exploration: z.boolean(), learnedRanking: z.boolean() });
-const autopilot = z.object({ enabled: z.boolean() });
+/**
+ * Autopilot actions, each opt-in and none of them ever applies, sends or contacts anyone:
+ * tailorTop = pre-draft a tailored CV + cover letter for up to N top new matches (saved as drafts to review; daily cap in drafts.ts),
+ * checkLiveness = check (cached, public pages only) that a top match is still open before telling you, autoTrackSaved = put jobs you
+ * liked on your tracker as "saved".
+ */
+const autopilot = z.object({ enabled: z.boolean(), tailorTop: z.number().int().min(0).max(3), checkLiveness: z.boolean(), autoTrackSaved: z.boolean() });
 const hiring = z.object({ blindFirst: z.boolean() });
 
 export const userSettingsSchema = z.object({ version: z.number().int(), autopilot, notifications, feed, hiring });
@@ -53,7 +59,7 @@ export type UserSettingsPatch = z.infer<typeof userPatchSchema>;
 /** Autopilot is opt-in: nothing runs for a person until they switch it on. */
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   version: SETTINGS_VERSION,
-  autopilot: { enabled: false },
+  autopilot: { enabled: false, tailorTop: 0, checkLiveness: true, autoTrackSaved: false },
   notifications: { digest: 'daily', minFit: 'Strong', channel: 'in-app', quietHours: { enabled: false, start: '22:00', end: '08:00', timezone: 'UTC' } },
   feed: { hideOlderThanDays: null, exploration: true, learnedRanking: true },
   hiring: { blindFirst: true },

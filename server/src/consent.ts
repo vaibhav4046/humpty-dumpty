@@ -1,10 +1,11 @@
 // Consent card data, revoke-after-yes, the pipeline board and learning-signal helpers for the hiring side.
 import type { CandidateMatch, Criterion, FitLabel, HiringBrief, Job, PipelineContact, PipelineEntry, PipelineStage, User } from '../../shared/types.ts';
 import type { Db } from './db.ts';
-import { embed } from './embed.ts';
+import { embed, embedCached } from './embed.ts';
 import { salaryView } from './feed.ts';
 import { matchCandidates, matchJobs } from './matching.ts';
 import * as repo from './repo.ts';
+import { allowedMoves, verifiedCompany } from './pipeline.ts';
 import { consentedIds, fireWebhooks, searchForRole } from './services.ts';
 import { extractSkills } from './skills.ts';
 import { tokenize } from './text.ts';
@@ -60,7 +61,16 @@ export interface IntroCard {
   roleTitle: string; company: string; pay: PayCard; location: string; workMode: string;
   fit: { label: FitLabel; score: number; reasons: string[]; gaps: string[]; note: string };
   pitch: string; willShare: string[]; willNotShare: string[]; alreadyShared: boolean; canRevoke: boolean; revokeNote: string;
+  /** the employer proved they control this company's domain; null = not verified (only demo or older roles) */
+  verifiedCompany: { name: string; domain: string; domainMatch: boolean } | null;
+  /** where this role's process is with the candidate right now (screen, interview, offer, hired, archived ...); null before any */
+  stage: PipelineStage | null;
 }
+
+const verified = (db: Db, role: RoleRecord): IntroCard['verifiedCompany'] => {
+  const c = verifiedCompany(db, role);
+  return c ? { name: c.name || role.company, domain: c.domain, domainMatch: !!c.domain_match } : null;
+};
 
 /** Everything a candidate needs to say yes or no with open eyes. Fit is scored for this person against the role. */
 export async function introCards(db: Db, user: User, intros: repo.IntroRow[]): Promise<Map<string, IntroCard>> {
@@ -69,15 +79,19 @@ export async function introCards(db: Db, user: User, intros: repo.IntroRow[]): P
   if (!roles.length) return out;
   const { profile } = repo.getOrCreateCandidate(db, user);
   const corpus = repo.allJobs(db);
-  const scored = await matchJobs(profile, [...roles.map((r) => r.job), ...corpus], { embed: (t) => embed(db, t), min: 0, limit: corpus.length + roles.length });
+  const scored = await matchJobs(profile, [...roles.map((r) => r.job), ...corpus], { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), min: 0, limit: corpus.length + roles.length });
   const byId = new Map(scored.map((m) => [m.job.id, m]));
   for (const { intro, role, job } of roles) {
     const m = byId.get(job.id);
+    // withdrawn covers both the candidate taking back a yes and the employer passing before any answer: only the first shared details
+    const shared = intro.status === 'accepted' || (intro.status === 'withdrawn' && repo.pipelineEvents(db, role.id).some((e) => e.candidateId === intro.candidateId && e.to === 'intro_made'));
     out.set(intro.id, {
       roleTitle: role.title, company: role.company, pay: payCard(job, corpus), location: role.brief.location || 'Not stated', workMode: role.brief.remote,
       fit: { label: m?.fit ?? 'Partial', score: m?.score ?? 0, reasons: m?.reasons ?? [], gaps: m?.gaps ?? [], note: 'Your fit for this role' },
       pitch: intro.pitch, willShare: WILL_SHARE, willNotShare: WILL_NOT_SHARE,
-      alreadyShared: intro.status === 'accepted' || intro.status === 'withdrawn', canRevoke: intro.status === 'accepted', revokeNote: REVOKE_NOTE,
+      alreadyShared: shared, canRevoke: intro.status === 'accepted', revokeNote: REVOKE_NOTE,
+      verifiedCompany: verified(db, role),
+      stage: repo.pipelineFor(db, role.id).find((e) => e.candidateId === intro.candidateId)?.stage ?? null,
     });
   }
   return out;
@@ -87,9 +101,10 @@ export const pendingIntros = (db: Db, userId: string): repo.IntroRow[] => repo.i
 
 // ---------------- pipeline board ----------------
 
-export const BOARD_STAGES: PipelineStage[] = ['saved', 'intro_requested', 'intro_made', 'hired', 'archived', 'withdrawn'];
+export const BOARD_STAGES: PipelineStage[] = ['saved', 'intro_requested', 'intro_made', 'screen', 'interview', 'offer', 'hired', 'archived', 'withdrawn'];
 
-export type PipelineItem = PipelineEntry & { candidate: CandidateMatch; contact: PipelineContact | null };
+/** moves = the stages the employer may pick for this entry now (its own included), from the transition table in pipeline.ts */
+export type PipelineItem = PipelineEntry & { candidate: CandidateMatch; contact: PipelineContact | null; moves: PipelineStage[] };
 
 function contactFor(db: Db, role: RoleRecord, candidateId: string): PipelineContact | null {
   if (repo.getIntro(db, role.id, candidateId)?.status !== 'accepted') return null;
@@ -104,9 +119,9 @@ export async function pipelineItems(db: Db, role: RoleRecord): Promise<PipelineI
   const entries = repo.pipelineFor(db, role.id);
   // Candidates who applied directly may not have opted into the network, so look them up by id.
   const recs = repo.candidatesByIds(db, entries.map((e) => e.candidateId));
-  const cards = await matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), blind: role.blind, reveal: consentedIds(db, role.id), min: 0, limit: 200 });
+  const cards = await matchCandidates(role.brief, recs, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), blind: role.blind, reveal: consentedIds(db, role.id), min: 0, limit: 200 });
   const byId = new Map(cards.map((x) => [x.candidateId, x]));
-  return entries.flatMap((e) => { const card = byId.get(e.candidateId); return card ? [{ ...e, candidate: { ...card, stage: e.stage }, contact: contactFor(db, role, e.candidateId) }] : []; });
+  return entries.flatMap((e) => { const card = byId.get(e.candidateId); return card ? [{ ...e, candidate: { ...card, stage: e.stage }, contact: contactFor(db, role, e.candidateId), moves: allowedMoves(e.stage, repo.getIntro(db, role.id, e.candidateId)?.status ?? null) }] : []; });
 }
 
 export function groupBoard(items: PipelineItem[]): { stages: Record<PipelineStage, PipelineItem[]>; counts: Record<PipelineStage, number>; total: number } {

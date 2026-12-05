@@ -5,7 +5,8 @@ import type { BoardData, BoardItem } from '../../api.employer';
 import { DemoBadge } from '../../components/chrome/DemoBadge';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelTag } from '../../pixel/ui/PixelTag';
-import { CONSENT_LABEL, consentState, consentTone, friendlyMoveError } from './employerLogic';
+import { CONSENT_LABEL, STAGE_NAME, consentState, consentTone, daysText, friendlyMoveError, funnelSteps } from './employerLogic';
+import type { FunnelData } from './employerLogic';
 
 const TONE = { Excellent: 'good', Strong: 'good', Good: 'warn', Partial: 'bad' } as const;
 
@@ -13,12 +14,13 @@ const COLUMNS: Array<{ s: PipelineStage; label: string; hint: string }> = [
   { s: 'saved', label: 'Saved', hint: 'People you kept for later.' },
   { s: 'intro_requested', label: 'Intro requested', hint: 'Waiting for the candidate to answer.' },
   { s: 'intro_made', label: 'Intro made', hint: 'They said yes and shared their contact details.' },
-  { s: 'hired', label: 'Hired', hint: 'Marked as hired.' },
+  { s: 'screen', label: 'Screen', hint: 'First conversation booked or done.' },
+  { s: 'interview', label: 'Interview', hint: 'In your interview steps.' },
+  { s: 'offer', label: 'Offer', hint: 'Offer made, waiting for an answer.' },
+  { s: 'hired', label: 'Hired', hint: 'Marked as hired. They are told.' },
   { s: 'archived', label: 'Archived', hint: 'Passed on, or they declined.' },
   { s: 'withdrawn', label: 'Withdrawn', hint: 'They said yes, then withdrew. Read only.' },
 ];
-const MOVABLE: PipelineStage[] = ['saved', 'hired', 'archived'];
-const STAGE_NAME: Record<PipelineStage, string> = { saved: 'Saved', intro_requested: 'Intro requested', intro_made: 'Intro made', hired: 'Hired', archived: 'Archived', withdrawn: 'Withdrawn' };
 
 function Card({ item, roleId, onBoard }: { item: BoardItem; roleId: string; onBoard(b: BoardData): void }) {
   const c = item.candidate;
@@ -26,15 +28,18 @@ function Card({ item, roleId, onBoard }: { item: BoardItem; roleId: string; onBo
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [toCandidate, setToCandidate] = useState('');
   useEffect(() => setNote(item.note), [item.note]);
 
   const consent = consentState(item.stage, item.note);
   const contact = item.contact ?? null;
-  const options = MOVABLE.includes(item.stage) ? MOVABLE : item.stage === 'intro_made' ? (['intro_made', ...MOVABLE] as PipelineStage[]) : [];
+  // the server sends what the transition rules allow for this card (hired only after a yes, never a consent stage by hand)
+  const options = (item.moves ?? []).length > 1 ? item.moves ?? [] : [];
+  const knowsRole = consent === 'requested' || consent === 'accepted';
 
   const move = async (stage: PipelineStage, nextNote?: string) => {
     setBusy(true); setErr(''); setSaved(false);
-    try { const r = await employerApi.move(roleId, item.candidateId, stage, nextNote); onBoard(r.board); setSaved(nextNote !== undefined); } catch (e) { setErr(friendlyMoveError((e as Error).message)); } finally { setBusy(false); }
+    try { const r = await employerApi.move(roleId, item.candidateId, stage, nextNote, stage === 'archived' || stage === 'hired' ? toCandidate.trim() : undefined); onBoard(r.board); setSaved(nextNote !== undefined); } catch (e) { setErr(friendlyMoveError((e as Error).message)); } finally { setBusy(false); }
   };
 
   return (
@@ -46,7 +51,7 @@ function Card({ item, roleId, onBoard }: { item: BoardItem; roleId: string; onBo
       <div className="small muted">{c.currentTitle} · {c.yearsExperience}y · {c.location}</div>
       {consent && <div><PixelTag tone={consentTone(consent)}>{CONSENT_LABEL[consent]}</PixelTag></div>}
 
-      {(item.stage === 'intro_made' || item.stage === 'hired') && (
+      {consent === 'accepted' && (
         <div className="emp-contact" aria-label={`Contact details for ${c.name}`}>
           {contact
             ? (
@@ -69,6 +74,11 @@ function Card({ item, roleId, onBoard }: { item: BoardItem; roleId: string; onBo
           </select>
         </label>
       ) : <p className="small muted">{item.stage === 'withdrawn' ? 'Read only. You can archive them below.' : 'Moves when the candidate answers.'}</p>}
+      {knowsRole && options.some((s) => s === 'archived' || s === 'hired') && (
+        <label className="emp-field small">Message to the candidate (optional, sent with the outcome if you archive or hire)
+          <input className="px-input-inline" value={toCandidate} maxLength={300} onChange={(e) => setToCandidate(e.target.value)} placeholder="Thank you for your time..." />
+        </label>
+      )}
       {item.stage === 'withdrawn' && <PixelButton size="sm" variant="ghost" disabled={busy} onClick={() => void move('archived')}>Archive</PixelButton>}
 
       <label className="emp-field small">Note
@@ -105,6 +115,7 @@ export function PipelineBoard({ roleId, refreshKey, onChanged }: { roleId: strin
 
   return (
     <div className="stack">
+      <Funnel roleId={roleId} refreshKey={board.total + JSON.stringify(board.counts)} />
       <p className="small" aria-live="polite">{board.total} {board.total === 1 ? 'person' : 'people'} on this board.{board.blind ? ' Names stay as initials until a person says yes to an intro.' : ''}</p>
       <div className="board emp-board">
         {COLUMNS.map((col) => (
@@ -121,3 +132,21 @@ export function PipelineBoard({ roleId, refreshKey, onChanged }: { roleId: strin
   );
 }
 
+
+/** Funnel analytics for the role: reached per stage, conversion from the step before, median days from intro to hire. */
+function Funnel({ roleId, refreshKey }: { roleId: string; refreshKey: string }) {
+  const [f, setF] = useState<FunnelData | null>(null);
+  useEffect(() => { employerApi.funnel(roleId).then(setF).catch(() => setF(null)); }, [roleId, refreshKey]);
+  if (!f) return null;
+  return (
+    <section className="card emp-funnel" aria-label="Hiring funnel">
+      <h4>Funnel</h4>
+      <ol className="row emp-funnel__steps" style={{ flexWrap: 'wrap', gap: 12, listStyle: 'none', padding: 0, margin: 0 }}>
+        {funnelSteps(f).map((s) => (
+          <li key={s.stage} className="small"><strong>{s.label}</strong> {s.reached}{s.pct !== null && <span className="muted"> ({s.pct}%)</span>}</li>
+        ))}
+      </ol>
+      <p className="small muted">Median time from intro to hire: {daysText(f.medianDaysIntroToHire)}. Percentages are of the step before.</p>
+    </section>
+  );
+}

@@ -210,30 +210,33 @@ export function publicCompanyBoards(db: Db, name: string): { company: string; bo
 
 // ---------- roles / briefs ----------
 
-interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; listed: number; scheduling_url?: string; created_at: string }
+interface RoleRow { id: string; owner_id: string; title: string; company: string; brief: string; brief_version: number; blind: number; listed: number; scheduling_url?: string; created_at: string; company_id?: string | null; verified?: number | null }
 
 const toRole = (r: RoleRow): Role_ & { blind: boolean; ownerId: string } => ({
   id: r.id, title: r.title, company: r.company, brief: parse<HiringBrief>(r.brief), briefVersion: r.brief_version, createdAt: r.created_at,
-  blind: !!r.blind, listed: !!r.listed, schedulingUrl: r.scheduling_url ?? '', ownerId: r.owner_id,
+  blind: !!r.blind, listed: !!r.listed, schedulingUrl: r.scheduling_url ?? '', ownerId: r.owner_id, companyId: r.company_id ?? null, companyVerified: !!r.verified,
 });
 
-export function createRole(db: Db, owner: User, title: string, company: string, blind = true): Role_ & { blind: boolean; ownerId: string } {
+/** A role row plus whether its linked company is claimed by the role's own owner (a claim that moved to someone else stops counting). */
+const ROLE_SELECT = 'SELECT r.*, (c.claimed_by IS NOT NULL AND c.claimed_by = r.owner_id) AS verified FROM roles r LEFT JOIN companies c ON c.id = r.company_id';
+
+export function createRole(db: Db, owner: User, title: string, company: string, blind = true, opts: { companyId?: string | null; brief?: HiringBrief } = {}): Role_ & { blind: boolean; ownerId: string } {
   const id = uid('role_');
-  const brief = emptyBrief(title);
+  const brief = opts.brief ?? emptyBrief(title);
   const now = nowIso();
   db.tx(() => {
-    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)', id, owner.id, title, company, JSON.stringify(brief), blind ? 1 : 0, now);
+    db.run('INSERT INTO roles (id, owner_id, title, company, brief, brief_version, blind, created_at, company_id) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)', id, owner.id, title, company, JSON.stringify(brief), blind ? 1 : 0, now, opts.companyId ?? null);
     db.run('INSERT INTO brief_versions (role_id, version, brief, created_at) VALUES (?, 1, ?, ?)', id, JSON.stringify(brief), now);
   });
-  return toRole(db.get<RoleRow>('SELECT * FROM roles WHERE id = ?', id) as RoleRow);
+  return getRole(db, id)!;
 }
 
 export function listRoles(db: Db, ownerId: string): Array<Role_ & { blind: boolean; ownerId: string }> {
-  return db.all<RoleRow>('SELECT * FROM roles WHERE owner_id = ? ORDER BY created_at DESC', ownerId).map(toRole);
+  return db.all<RoleRow>(`${ROLE_SELECT} WHERE r.owner_id = ? ORDER BY r.created_at DESC`, ownerId).map(toRole);
 }
 
 export function getRole(db: Db, id: string): (Role_ & { blind: boolean; ownerId: string }) | undefined {
-  const r = db.get<RoleRow>('SELECT * FROM roles WHERE id = ?', id);
+  const r = db.get<RoleRow>(`${ROLE_SELECT} WHERE r.id = ?`, id);
   return r ? toRole(r) : undefined;
 }
 
@@ -319,12 +322,29 @@ export function pipelineFor(db: Db, roleId: string): PipelineEntry[] {
   return db.all<PipeRow>('SELECT * FROM pipeline WHERE role_id = ? ORDER BY updated_at DESC', roleId).map(toPipe);
 }
 
-export function setStage(db: Db, roleId: string, candidateId: string, stage: PipelineStage, note?: string): PipelineEntry {
+/**
+ * Moves a pipeline entry and records the change in pipeline_events (from, to, note, actor), which the funnel is computed from.
+ * No transition rules here: the consent flow calls this directly; employer moves are checked first in pipeline.ts (employerMove).
+ */
+export function setStage(db: Db, roleId: string, candidateId: string, stage: PipelineStage, note?: string, actor = 'system'): PipelineEntry {
   const now = nowIso();
   const ex = db.get<PipeRow>('SELECT * FROM pipeline WHERE role_id = ? AND candidate_id = ?', roleId, candidateId);
-  if (ex) db.run('UPDATE pipeline SET stage = ?, note = ?, updated_at = ? WHERE id = ?', stage, note ?? ex.note, now, ex.id);
-  else db.run('INSERT INTO pipeline (id, role_id, candidate_id, stage, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)', uid('pl_'), roleId, candidateId, stage, note ?? '', now);
+  db.tx(() => {
+    if (ex) db.run('UPDATE pipeline SET stage = ?, note = ?, updated_at = ? WHERE id = ?', stage, note ?? ex.note, now, ex.id);
+    else db.run('INSERT INTO pipeline (id, role_id, candidate_id, stage, note, updated_at) VALUES (?, ?, ?, ?, ?, ?)', uid('pl_'), roleId, candidateId, stage, note ?? '', now);
+    if (ex?.stage !== stage) {
+      db.run('INSERT INTO pipeline_events (id, role_id, candidate_id, from_stage, to_stage, note, actor, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', uid('pe_'), roleId, candidateId, ex?.stage ?? null, stage, note ?? '', actor, now);
+    }
+  });
   return toPipe(db.get<PipeRow>('SELECT * FROM pipeline WHERE role_id = ? AND candidate_id = ?', roleId, candidateId) as PipeRow);
+}
+
+export interface PipelineEvent { candidateId: string; from: PipelineStage | null; to: PipelineStage; note: string; actor: string; at: string }
+
+export function pipelineEvents(db: Db, roleId: string): PipelineEvent[] {
+  return db.all<{ candidate_id: string; from_stage: string | null; to_stage: string; note: string; actor: string; at: string }>(
+    'SELECT candidate_id, from_stage, to_stage, note, actor, at FROM pipeline_events WHERE role_id = ? ORDER BY at, rowid', roleId)
+    .map((r) => ({ candidateId: r.candidate_id, from: r.from_stage as PipelineStage | null, to: r.to_stage as PipelineStage, note: r.note, actor: r.actor, at: r.at }));
 }
 
 export function addFeedback(db: Db, roleId: string, candidateId: string, action: 'save' | 'pass', note = ''): void {

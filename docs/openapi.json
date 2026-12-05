@@ -1,0 +1,235 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Humpty & Dumpty API",
+    "version": "0.1.0",
+    "description": "REST API of a self-hosted Humpty & Dumpty instance. Authenticate with the session cookie (web app) or with a personal access token: `Authorization: Bearer hdp_...` (create one on the Account page, 'Connect an AI tool'). A token acts as its owner with the owner's role; a `read` token may only send GET. Tokens are refused (403) on /api/tokens, /api/me/llm, /api/me/password, DELETE /api/me and admin routes. 120 calls per minute per token, shared with the MCP endpoint. Errors are `{ \"error\": \"...\" }`. Hand-written: see docs/API.md for prose and every route not listed here.",
+    "license": { "name": "MIT", "identifier": "MIT" }
+  },
+  "servers": [{ "url": "http://localhost:8787", "description": "local instance (change to your HD_PUBLIC_URL)" }],
+  "security": [{ "bearerAuth": [] }, { "cookieAuth": [] }],
+  "tags": [
+    { "name": "tokens", "description": "Personal access tokens (session cookie only)" },
+    { "name": "settings" },
+    { "name": "model", "description": "Your own model key. Session cookie only: any request carrying an Authorization header (bearer token) gets 403" },
+    { "name": "candidate", "description": "Humpty: a candidate account" },
+    { "name": "employer", "description": "Dumpty: a company account" },
+    { "name": "meta" }
+  ],
+  "paths": {
+    "/api/health": { "get": { "tags": ["meta"], "summary": "Instance health", "security": [], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/openapi.json": { "get": { "tags": ["meta"], "summary": "This document", "security": [], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/mcp": { "post": { "tags": ["meta"], "summary": "MCP endpoint (stateless streamable HTTP, JSON-RPC). Bearer token only; see docs/MCP.md", "security": [{ "bearerAuth": [] }], "requestBody": { "$ref": "#/components/requestBodies/Any" }, "responses": { "200": { "$ref": "#/components/responses/Json" }, "401": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } } },
+
+    "/api/tokens": {
+      "get": { "tags": ["tokens"], "summary": "List my tokens (never the token values)", "security": [{ "cookieAuth": [] }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "401": { "$ref": "#/components/responses/Error" } } },
+      "post": {
+        "tags": ["tokens"], "summary": "Create a token; the value is shown once", "security": [{ "cookieAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "expiresInDays": { "type": "integer", "minimum": 1, "maximum": 365 },
+          "scope": { "type": "string", "enum": ["read", "write"], "default": "write" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/tokens/{id}": { "delete": { "tags": ["tokens"], "summary": "Revoke a token", "security": [{ "cookieAuth": [] }], "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Ok" }, "404": { "$ref": "#/components/responses/Error" } } } },
+
+    "/api/settings": {
+      "get": { "tags": ["settings"], "summary": "My settings (autopilot, notifications, feed, hiring)", "responses": { "200": { "$ref": "#/components/responses/Json" } } },
+      "patch": {
+        "tags": ["settings"], "summary": "Change any subset of my settings",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": {
+          "autopilot": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+          "notifications": { "type": "object", "properties": {
+            "digest": { "type": "string", "enum": ["off", "daily", "weekly"] }, "minFit": { "type": "string", "enum": ["Excellent", "Strong", "Good"] },
+            "channel": { "type": "string", "enum": ["in-app", "email"] },
+            "quietHours": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "start": { "type": "string", "example": "22:00" }, "end": { "type": "string", "example": "08:00" }, "timezone": { "type": "string" } } } } },
+          "feed": { "type": "object", "properties": { "hideOlderThanDays": { "type": ["integer", "null"] }, "exploration": { "type": "boolean" }, "learnedRanking": { "type": "boolean" } } },
+          "hiring": { "type": "object", "properties": { "blindFirst": { "type": "boolean" } } } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+
+    "/api/me/llm": {
+      "get": { "tags": ["model"], "summary": "My own model for my agent: {provider, model, baseUrl, keyHint, lastOkAt, lastError, active: user|operator|offline, operator}. The key is never sent back", "security": [{ "cookieAuth": [] }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "401": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } } },
+      "put": { "tags": ["model"], "summary": "Save my model (Claude key, or an OpenAI-compatible endpoint). 10 changes an hour", "security": [{ "cookieAuth": [] }], "requestBody": { "$ref": "#/components/requestBodies/ModelSave" }, "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } },
+      "delete": { "tags": ["model"], "summary": "Remove my model and key; the operator's model (or offline mode) is used again", "security": [{ "cookieAuth": [] }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "403": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/me/llm/test": { "post": { "tags": ["model"], "summary": "Send one small test call to my saved model: {ok, message, ...status}. 20 an hour", "security": [{ "cookieAuth": [] }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "description": "No model saved", "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } } },
+
+    "/api/humpty/profile": {
+      "get": { "tags": ["candidate"], "summary": "My profile, completeness and what is missing", "responses": { "200": { "$ref": "#/components/responses/Json" } } },
+      "patch": { "tags": ["candidate"], "summary": "Edit my profile. Scalars: value or null; lists (skills, goals, dealbreakers): {add, remove} or {set}. See docs/API-PROFILE-EDIT.md", "requestBody": { "$ref": "#/components/requestBodies/Any" }, "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/humpty/jobs": {
+      "get": {
+        "tags": ["candidate"], "summary": "Search jobs ranked for my profile",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } }, { "name": "location", "in": "query", "schema": { "type": "string" } },
+          { "name": "remote", "in": "query", "schema": { "type": "string", "enum": ["remote", "hybrid", "onsite"] } },
+          { "name": "minSalary", "in": "query", "schema": { "type": "number" } }, { "name": "currency", "in": "query", "schema": { "type": "string" } },
+          { "name": "seniority", "in": "query", "description": "comma-separated: junior,mid,senior,staff,lead", "schema": { "type": "string" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["match", "recent", "pay"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }, { "name": "offset", "in": "query", "schema": { "type": "integer" } },
+          { "name": "includeHidden", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": { "200": { "$ref": "#/components/responses/Json" } }
+      }
+    },
+    "/api/humpty/jobs/{id}": { "get": { "tags": ["candidate"], "summary": "One job with my fit", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "404": { "$ref": "#/components/responses/Error" } } } },
+    "/api/humpty/matches": { "get": { "tags": ["candidate"], "summary": "My current best matches", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/humpty/tracker": { "get": { "tags": ["candidate"], "summary": "Jobs I track", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/humpty/tracker/{jobId}": {
+      "put": {
+        "tags": ["candidate"], "summary": "Track a job or change its status. Records only; applies to nothing", "parameters": [{ "$ref": "#/components/parameters/jobId" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": {
+          "status": { "type": "string", "enum": ["saved", "applied", "interviewing", "offer", "rejected"] }, "note": { "type": "string", "maxLength": 500 },
+          "nextActionAt": { "type": ["string", "null"], "format": "date-time", "description": "follow-up date (ISO 8601 with offset); null clears it" },
+          "followUpNote": { "type": "string", "maxLength": 500 } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Ok" }, "400": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      },
+      "delete": { "tags": ["candidate"], "summary": "Stop tracking a job", "parameters": [{ "$ref": "#/components/parameters/jobId" }], "responses": { "200": { "$ref": "#/components/responses/Ok" } } }
+    },
+    "/api/humpty/jobs/{id}/outreach-draft": {
+      "post": {
+        "tags": ["candidate"], "summary": "Draft a short note you can send the hiring team yourself: {jobId, job, text, applyUrl, lookupHint, ...}. Nothing is sent or looked up. 30 an hour",
+        "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/humpty/drafts": { "get": { "tags": ["candidate"], "summary": "Application drafts autopilot prepared (CV + cover letter per job). Read and delete only; never sent anywhere", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/humpty/drafts/{id}": { "delete": { "tags": ["candidate"], "summary": "Delete one draft", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Ok" }, "404": { "$ref": "#/components/responses/Error" } } } },
+    "/api/humpty/cv": {
+      "post": {
+        "tags": ["candidate"], "summary": "Read a pasted CV: preview (apply false) lists found facts and each role's achievement lines; apply saves them. The text is never stored",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["text"], "properties": {
+          "text": { "type": "string", "minLength": 80, "maxLength": 30000 }, "apply": { "type": "boolean", "default": false },
+          "bullets": { "type": "array", "maxItems": 60, "items": { "type": "string", "maxLength": 400 }, "description": "achievement lines ticked in the preview; only these are kept (none when omitted)" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/humpty/intros": { "get": { "tags": ["candidate"], "summary": "Introduction requests from employers", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/humpty/intros/{id}/decide": {
+      "post": {
+        "tags": ["candidate"], "summary": "Accept (shares name, email, skills summary) or decline an introduction", "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["accept"], "properties": { "accept": { "type": "boolean" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "description": "Already answered or withdrawn (for example the employer passed while it was pending); nothing is shared", "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/humpty/tools/liveness": {
+      "post": {
+        "tags": ["candidate"], "summary": "Is a posting still open? Exactly one of jobId or url",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "jobId": { "type": "string" }, "url": { "type": "string", "format": "uri" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/humpty/tools/fit": { "post": { "tags": ["candidate"], "summary": "Fit advice for one job", "requestBody": { "$ref": "#/components/requestBodies/JobId" }, "responses": { "200": { "$ref": "#/components/responses/Json" }, "404": { "$ref": "#/components/responses/Error" } } } },
+    "/api/humpty/tools/tailor": {
+      "post": {
+        "tags": ["candidate"], "summary": "Draft a tailored CV and cover letter (nothing stored or sent)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["jobId"], "properties": { "jobId": { "type": "string" }, "cvText": { "type": "string", "maxLength": 30000 } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/humpty/digest": { "post": { "tags": ["candidate"], "summary": "Send me my match digest now", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+
+    "/api/dumpty/home": { "get": { "tags": ["employer"], "summary": "Overview of all my roles", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles": {
+      "get": { "tags": ["employer"], "summary": "My roles", "responses": { "200": { "$ref": "#/components/responses/Json" } } },
+      "post": {
+        "tags": ["employer"], "summary": "Create a private role",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["title", "company"], "properties": { "title": { "type": "string", "minLength": 2, "maxLength": 120 }, "company": { "type": "string", "minLength": 1, "maxLength": 120 }, "companyId": { "type": "string", "maxLength": 60, "description": "a company you have verified (claimed domain); 403 otherwise" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/from-text": {
+      "post": {
+        "tags": ["employer"], "summary": "Create a role and its brief from a pasted job description: {role, brief}. What the text states is filled in; the rest is asked in the chat",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["text"], "description": "company or companyId is required", "properties": {
+          "text": { "type": "string", "minLength": 40, "maxLength": 20000 }, "title": { "type": "string", "minLength": 2, "maxLength": 120, "description": "used when the text has no clear title" },
+          "company": { "type": "string", "minLength": 1, "maxLength": 120 }, "companyId": { "type": "string", "maxLength": 60 } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/from-job/{jobId}": {
+      "post": {
+        "tags": ["employer"], "summary": "Create a role from a posting on the job board of a company you have claimed: {role, brief, fromJob: {id, url}}",
+        "parameters": [{ "$ref": "#/components/parameters/jobId" }],
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "403": { "description": "The job is not on a board of a company you claimed", "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/{id}": { "get": { "tags": ["employer"], "summary": "One role with its brief", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "404": { "$ref": "#/components/responses/Error" } } } },
+    "/api/dumpty/roles/{id}/brief": {
+      "put": {
+        "tags": ["employer"], "summary": "Change brief fields (others stay); every save is a version", "parameters": [{ "$ref": "#/components/parameters/id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": {
+          "roleTitle": { "type": "string" }, "roleSummary": { "type": "string" }, "seniority": { "type": "string", "enum": ["junior", "mid", "senior", "staff", "lead"] },
+          "criteria": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "weight": { "type": "integer", "minimum": 1, "maximum": 5 }, "must": { "type": "boolean" } } } },
+          "skills": { "type": "array", "items": { "type": "string" } }, "location": { "type": "string" }, "remote": { "type": "string", "enum": ["remote", "hybrid", "onsite", "any"] },
+          "salaryMin": { "type": ["number", "null"] }, "salaryMax": { "type": ["number", "null"] }, "currency": { "type": "string" }, "visa": { "type": "boolean" } } } } } },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/{id}/candidates": { "get": { "tags": ["employer"], "summary": "Ranked candidates for a role (blind roles hide names; never contact details)", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles/{id}/candidates/{cid}/save": { "post": { "tags": ["employer"], "summary": "Save a candidate to the pipeline", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/cid" }], "requestBody": { "$ref": "#/components/requestBodies/Note" }, "responses": { "200": { "$ref": "#/components/responses/Ok" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } } } },
+    "/api/dumpty/roles/{id}/candidates/{cid}/pass": { "post": { "tags": ["employer"], "summary": "Pass on a candidate (archived). A still-pending intro request is withdrawn, so the candidate can no longer accept it; a candidate who heard about the role is told, with candidateNote if given", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/cid" }], "requestBody": { "$ref": "#/components/requestBodies/Note" }, "responses": { "200": { "$ref": "#/components/responses/Ok" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } } } },
+    "/api/dumpty/roles/{id}/candidates/{cid}/intro": { "post": { "tags": ["employer"], "summary": "Request an introduction (the candidate must accept; needs a confirmed email)", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/cid" }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "403": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } } },
+    "/api/dumpty/roles/{id}/pipeline/board": { "get": { "tags": ["employer"], "summary": "Pipeline grouped by stage", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles/{id}/pipeline/{cid}": {
+      "post": {
+        "tags": ["employer"], "summary": "Move a candidate to a stage: {entry, notified, board}. Intro stages only move through consent; archiving with a pending intro withdraws it. PUT does the same", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/cid" }],
+        "requestBody": { "$ref": "#/components/requestBodies/StageMove" },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      },
+      "put": {
+        "tags": ["employer"], "summary": "Same as POST", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/cid" }],
+        "requestBody": { "$ref": "#/components/requestBodies/StageMove" },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/{id}/funnel": { "get": { "tags": ["employer"], "summary": "Funnel from the stage-change log: {roleId, reached, current, conversion, medianDaysIntroToHire, hires, total}", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" }, "404": { "$ref": "#/components/responses/Error" } } } },
+    "/api/dumpty/webhooks/deliveries": { "get": { "tags": ["employer"], "summary": "My last 50 webhook deliveries: event, status (delivered, failed, blocked, pending), attempts, httpStatus, error", "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles/{id}/questions": { "get": { "tags": ["employer"], "summary": "Open questions on the brief", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles/{id}/questions/{key}/answer": {
+      "post": {
+        "tags": ["employer"], "summary": "Answer one brief question. Body by key: role/skills/signals/pitch {text}, level {seniority}, where {location, remote}, comp {min, max, currency}",
+        "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/key" }], "requestBody": { "$ref": "#/components/requestBodies/Any" },
+        "responses": { "200": { "$ref": "#/components/responses/Json" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/dumpty/roles/{id}/questions/{key}/skip": { "post": { "tags": ["employer"], "summary": "Skip one brief question", "parameters": [{ "$ref": "#/components/parameters/id" }, { "$ref": "#/components/parameters/key" }], "responses": { "200": { "$ref": "#/components/responses/Json" } } } },
+    "/api/dumpty/roles/{id}/digest": { "post": { "tags": ["employer"], "summary": "Send me this role's candidate digest now", "parameters": [{ "$ref": "#/components/parameters/id" }], "responses": { "200": { "$ref": "#/components/responses/Json" } } } }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "description": "Personal access token, hdp_..." },
+      "cookieAuth": { "type": "apiKey", "in": "cookie", "name": "hd_session", "description": "The web app's session cookie" }
+    },
+    "parameters": {
+      "id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+      "cid": { "name": "cid", "in": "path", "required": true, "description": "candidateId", "schema": { "type": "string" } },
+      "jobId": { "name": "jobId", "in": "path", "required": true, "schema": { "type": "string" } },
+      "key": { "name": "key", "in": "path", "required": true, "schema": { "type": "string", "enum": ["role", "skills", "level", "where", "comp", "signals", "pitch"] } }
+    },
+    "requestBodies": {
+      "Any": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+      "JobId": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["jobId"], "properties": { "jobId": { "type": "string" } } } } } },
+      "Note": { "content": { "application/json": { "schema": { "type": "object", "properties": {
+        "note": { "type": "string", "maxLength": 500, "description": "private to the employer" },
+        "candidateNote": { "type": "string", "maxLength": 300, "description": "passed on to the candidate when they are told the outcome (archived after hearing about the role, or hired)" } } } } } },
+      "StageMove": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["stage"], "properties": {
+        "stage": { "type": "string", "enum": ["saved", "intro_requested", "intro_made", "screen", "interview", "offer", "archived", "hired", "withdrawn"], "description": "you may set saved, screen, interview, offer, hired, archived where the rules allow; intro_requested, intro_made and withdrawn change only through consent (409)" },
+        "note": { "type": "string", "maxLength": 500, "description": "private to the employer" },
+        "candidateNote": { "type": "string", "maxLength": 300, "description": "passed on to the candidate when they are archived (after hearing about the role) or hired" } } } } } },
+      "ModelSave": { "required": true, "content": { "application/json": { "schema": { "oneOf": [
+        { "type": "object", "required": ["provider", "model"], "properties": { "provider": { "const": "claude" }, "model": { "type": "string", "enum": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] }, "apiKey": { "type": "string", "minLength": 8, "maxLength": 400, "description": "required unless a Claude key is already saved" } } },
+        { "type": "object", "required": ["provider", "baseUrl", "model"], "properties": { "provider": { "const": "openai" }, "baseUrl": { "type": "string", "maxLength": 300, "description": "OpenAI-compatible http(s) base URL, no user name or password; private-network addresses are refused unless the operator allows them" }, "model": { "type": "string", "minLength": 1, "maxLength": 200 }, "apiKey": { "type": "string", "minLength": 1, "maxLength": 400, "description": "required when the provider or address changes" } } }
+      ] } } } }
+    },
+    "responses": {
+      "Json": { "description": "OK", "content": { "application/json": { "schema": { "type": "object" } } } },
+      "Ok": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" } } } } } },
+      "Error": { "description": "Refused or failed", "content": { "application/json": { "schema": { "type": "object", "properties": { "error": { "type": "string" } } } } } }
+    }
+  }
+}

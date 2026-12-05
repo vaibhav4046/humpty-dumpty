@@ -13,7 +13,7 @@ Independent project inspired by public descriptions of Jack & Jill. Not affiliat
 
 ## Why this exists
 
-The popular open-source job-search tools I looked at on 2026-12-04 ([career-ops](https://github.com/career-ops-hq/career-ops), [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search), [Resume-Matcher](https://github.com/srbhr/Resume-Matcher)) work for the candidate only. The products that put an agent on both sides of hiring that I know of are closed, hosted services. I found no open-source project that does both sides (GitHub searches for "open source ats", "job board open source" and "recruiting agent" showed nothing above 50 stars; see [docs/ROADMAP.md](docs/ROADMAP.md); I may have missed some).
+The popular open-source job-search tools I looked at on 2026-12-04 ([career-ops](https://github.com/career-ops-hq/career-ops), [ai-job-search](https://github.com/ai-job-search-dev/ai-job-search), [Resume-Matcher](https://github.com/srbhr/Resume-Matcher)) work for the candidate only. Jack & Jill, the one I looked at, is closed and hosted. I found no open-source project that does both sides (I searched GitHub for "open source ats", "job board open source" and "recruiting agent" and found none that serves both candidates and employers, as far as I could tell; see [docs/ROADMAP.md](docs/ROADMAP.md); I may have missed some).
 
 This project is an attempt at that gap: an agent for the candidate and an agent for the hiring manager, that you can read, run on your own machine and keep your data in, and that connects the two only with the candidate's consent. It is early. It has no users yet, and the measurements below are small. Whether it is useful to anyone is the open question.
 
@@ -24,14 +24,16 @@ Most open-source job-search tools help only the candidate: score a posting, tail
 - **Humpty** is the candidate's agent. It interviews you by text or voice and builds a profile you can see and edit.
 - **Dumpty** is the hiring manager's agent. It helps write a role brief and ranks candidates best-first, blind by default.
 - They match people and roles. **Nobody is contacted until the candidate says yes**, and before that they see exactly what would be shared and what would not.
-- One Node process and one SQLite file. No account anywhere. It runs on your machine, and the model is your choice (a local one, a hosted one, or the built-in rules brain with no model at all).
-- It speaks MCP, so Claude Code, Claude Desktop, Cursor or any MCP client can search jobs, edit your profile or request an intro for you, under the same consent rules ([docs/MCP.md](docs/MCP.md)).
+- One Node process and one SQLite file. No sign-up with any outside service; accounts live in your own SQLite file. It runs on your machine, and the model is your choice (a local one, a hosted one, or the built-in rules brain with no model at all).
+- Speaks MCP: 28 tools and 2 workflow prompts. Tested with the official MCP SDK client over HTTP and stdio; the setup snippets for Claude Code, Claude Desktop and Cursor follow their docs but those apps were not driven. A client can search jobs, edit your profile or request an intro for you, under the same consent rules ([docs/MCP.md](docs/MCP.md)).
+- Bring your own model: each user can connect their own Claude key (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) or an OpenAI-compatible endpoint; the key is encrypted at rest (AES-256-GCM, key file outside the database) and never shown again. Tested with fake providers only; no real provider was called.
+- REST API with personal access tokens (read or write scope), OpenAPI at `/api/openapi.json`.
 
 ## What it will not do
 
 - **No auto-submit.** It never applies to a job for you.
-- **No outreach without a yes.** Nothing is sent to a candidate or an employer on someone's behalf. An intro goes out only after the candidate accepts it.
-- **No phone-home.** There is no telemetry and no central server. The only outbound requests are the ones you turn on: public job boards, a model server you point it at, mail you configure, federation peers you add, and the optional backup URL.
+- **No outreach without a yes.** It never applies to a job or contacts anyone without the person's yes. An intro goes out only after the candidate accepts it.
+- **No phone-home.** There is no telemetry and no central server. Outbound requests: public job boards are fetched by default (`HD_LIVE_JOBS=off` stops it), voice model weights download on first use of voice, plus a model server, mail or webhooks you add; federation peers and the optional backup URL are also yours to add.
 - **No invented facts.** Pay you did not state is never made up. An estimate is labelled and needs at least 3 similar postings. CV tailoring runs a check that strips any number, name, skill or claim not in your own CV.
 - **No claim that it beats anything.** The numbers below are all it has measured, and they are small.
 
@@ -41,19 +43,23 @@ Most open-source job-search tools help only the candidate: score a posting, tail
 
 | Area | Status | Evidence |
 |---|---|---|
-| Candidate app (chat, editable profile, CV import, explore, tracker, consent cards, mock interview, salary check) | Built, tested | Server and web tests; first-time-user run in [docs/research/humpty-user-audit.md](docs/research/humpty-user-audit.md) |
-| Employer app (role by chat, brief, blind shortlist, pipeline, intro requests, claim a company) | Built, tested | Same |
+| Candidate app (chat, editable profile, CV import, explore, tracker, consent cards, mock interview, salary check; achievements kept per job, and the tailored CV uses only them; follow-up dates and nudges; autopilot can pre-draft tailored CVs for review and never sends; outreach drafts for job-board roles) | Built, tested | Server and web tests; first-time-user run in [docs/research/humpty-user-audit.md](docs/research/humpty-user-audit.md) |
+| Employer app (role by chat or from a pasted job description, brief, blind shortlist, pipeline with screen / interview / offer / hired stages, event history, allowed-move rules, candidates always told the outcome, and funnel numbers; roles from a pasted job description or the employer's own job board; intro requests to real candidates require a verified company domain; claim a company) | Built, tested | Same, plus `server/src/pipeline.test.ts` |
+| CV upload | PDF/DOCX read in the browser (the file is never uploaded); real .docx untested. File readers tested with fakes; the parser is tested on Humpty's own tailored CV in PDF line shape | `web/src/pages/humpty/jobhunt.test.ts`, `server/src/cv.test.ts` |
+| Your own model (Claude key or OpenAI-compatible) | Built, tested with fake providers; no real provider called | `server/src/userllm.test.ts`, [docs/BYO-MODEL.md](docs/BYO-MODEL.md) |
+| Job search speed | About 0.3 s warm at 5,000 jobs, measured once on the author's laptop. Not measured elsewhere | |
+| REST API with personal access tokens | Built, tested (`server/src/rest-bearer.test.ts`); OpenAPI at `/api/openapi.json` | [docs/API.md](docs/API.md) |
 | Matching and fairness check | Built, tested | `server/src/matching*.test.ts`, [docs/EVAL.md](docs/EVAL.md) |
 | Consent rules | Built, tested | `server/src/security.api.test.ts`, `server/src/mcp/mcp.test.ts` (a declined intro; an intro request that waits for the candidate) |
 | Job ingest: 7 ATS readers, 3 aggregator feeds, 173 seed boards | Built. Mappers tested on fixtures. Greenhouse, Lever, Ashby and Jobicy were also checked live on 2026-12-04; SmartRecruiters, Recruitee, Teamtailor and Personio were not | [docs/DEPLOY.md](docs/DEPLOY.md#11-what-is-verified-and-what-is-not) |
-| MCP server (9 candidate tools, 6 employer tools) | Built, tested with the official SDK client over HTTP and stdio. Claude Code, Claude Desktop and Cursor were not driven | [docs/MCP.md](docs/MCP.md) |
+| MCP server (28 tools: 16 for candidates, 15 for employers, 3 shared; 2 workflow prompts; same tokens work as Bearer on the REST API, read or write scope, OpenAPI at `/api/openapi.json`) | Built, tested with the official SDK client over HTTP and stdio. The setup snippets for Claude Code, Claude Desktop and Cursor follow their docs, but those apps were not driven | [docs/MCP.md](docs/MCP.md) |
 | CV tailoring with a fabrication check, fit advice, "is this posting still open", PDF export | Built, tested with fakes. Not measured with a real model | `server/src/tailor*.test.ts`, `fit.test.ts`, `postings.test.ts`, `pdf.test.ts` |
 | Audit log of automated decisions (hash-chained) | Built, tested. Groundwork for the EU AI Act, not compliance | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) |
 | Federation between instances | Built, tested with two in-process instances. Never run between two real servers | [docs/FEDERATION.md](docs/FEDERATION.md) |
 | Voice (Silero VAD, Whisper, Kokoro, barge-in) | Code and unit tests (118 voice tests), loaded in a browser without audio. **Never run with a real microphone. The 1.5 s target (end of speech to first audio) is not met on the one machine measured** | [docs/VOICE.md](docs/VOICE.md) |
 | Claude as the model (`HD_LLM=claude`) | Built, tested only against a fake client. No real key was used | `server/src/llm.claude.test.ts`, [docs/EVAL.md](docs/EVAL.md) |
 | Hosted model presets (Groq, OpenRouter, Gemini, Cerebras) | Built, never tried with a real key | [docs/DEPLOY.md](docs/DEPLOY.md) |
-| Security | Author's own attack pass: 7 findings fixed with tests, 14 open and listed. Not an outside audit | [docs/SECURITY-FINDINGS.md](docs/SECURITY-FINDINGS.md), [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) |
+| Security | Author's own testing (three passes): 18 findings fixed with tests, 12 open and listed. Not an outside audit | [docs/SECURITY-FINDINGS.md](docs/SECURITY-FINDINGS.md), [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) |
 | CI | Typecheck, tests and web build pass on GitHub for the latest `main` (2026-12-04); `npm audit`, gitleaks and CodeQL jobs also pass | [Actions](https://github.com/vaibhav4046/humpty-dumpty/actions) |
 | Docker image | The workflow builds it, starts it, checks `/api/health` and pushes `ghcr.io/vaibhav4046/humpty-dumpty` (passed on 2026-12-04). The package is **private** on GHCR for now (anonymous pull was denied when checked), so `docker pull` fails until it is made public | `.github/workflows/docker.yml` |
 | Render free plan | Deployed once on 2026-12-04, first build healthy. Free tier loses the database on restart; the off-host backup Worker is written, not deployed | [docs/GO-LIVE.md](docs/GO-LIVE.md), [docs/FREE-HOSTING.md](docs/FREE-HOSTING.md) |
@@ -97,11 +103,13 @@ With no setup (`HD_LLM=auto`), the server uses Claude if `ANTHROPIC_API_KEY` is 
 
 ### Docker
 
+The image package is private until the owner makes it public, so `docker run` fails with "denied" for now. Build it yourself with `docker compose up -d --build` (the compose file has not been run; the Dockerfile has, in CI).
+
 ```bash
 docker run -p 8787:8787 -v humpty-data:/data ghcr.io/vaibhav4046/humpty-dumpty:latest
 ```
 
-`.github/workflows/docker.yml` built, health-checked and pushed this image on 2026-12-04, but the package is private on GitHub's registry until the owner makes it public, so the command above fails with "denied" for now. To build it yourself: `docker compose up -d --build` (the compose file has not been run; the Dockerfile has, in CI).
+`.github/workflows/docker.yml` built, health-checked and pushed this image on 2026-12-04.
 
 ### Connect an AI tool (MCP)
 
@@ -155,8 +163,8 @@ Free hosting that keeps your data (a free host plus a free off-host backup): [do
 - **Claim your company.** Prove you control the domain with a DNS TXT record on the domain, or a plain-text file at `/.well-known/humpty-verify.txt`. The line to publish is `humpty-verify=<secret>`, and the server gives you the secret. Claimed companies mark their roles as claimed.
 - **Editable brief.** Criteria with a must-have flag and weight, version history with restore, open questions you can answer or skip.
 - **Best-first shortlist, blind by default.** New roles hide names and current employer ("Candidate M.Q."). A candidate is revealed only after they accept an intro for that role. Each candidate shows a fit label (Excellent, Strong, Good, Partial), must-haves met, top reasons, gaps and the score per criterion. Candidate visa need is information only and never changes score or rank.
-- **Save, pass, intro.** Save and pass teach the ranking. An intro request goes to the candidate's Humpty. The candidate sees a pitch, never your criteria or signals.
-- **Pipeline board.** Stages: saved, intro requested, intro made, archived, hired, withdrawn. Intro stages move only through the consent flow.
+- **Save, pass, intro.** Save and pass teach the ranking. An intro request goes to the candidate's Humpty. The candidate sees a pitch, never your criteria or signals. Passing on someone whose intro is still waiting withdraws the request, so they can no longer accept it.
+- **Pipeline board.** Stages: saved, intro requested, intro made, screen, interview, offer, hired, archived, withdrawn. Intro stages move only through the consent flow; screen, interview and offer only after the candidate said yes. A candidate who heard about the role is told when they are archived or hired, with an optional note meant for them. Funnel per role from the stage log.
 - **List a role** on the candidate job board. Candidates see the summary and pitch only. Applying counts as their consent.
 - **Fairness check, exclusion list, scheduling link, email digest, HMAC-signed webhooks** (and an optional Slack incoming webhook set by the operator).
 - **Notification settings** (how often, in-app or email) are saved on the account. Role digests do not read them yet. Use "Send me a digest now" inside a role.
@@ -196,6 +204,8 @@ Every setting is an environment variable. Defaults below are read from `server/s
 | `HD_LLM_CHAT_PATH` / `HD_LLM_MODELS_PATH` | `/v1/chat/completions` / `/v1/models` (a preset may differ) | endpoint paths; an empty models path skips the probe |
 | `HD_LLM_ACK_PRIVACY` | empty | `1` = you read the hosted provider's data terms (required for the Gemini preset) |
 | `HD_LLM_TIMEOUT_MS` | `45000` | model call timeout |
+| `HD_SECRET_KEY` | empty | 32 random bytes, base64 (`openssl rand -base64 32`): encrypts the model keys people save. Empty = a key file `secret.key` in `HD_DATA_DIR`. Set it on hosts with an ephemeral disk, or saved keys must be re-entered after a restart (docs/BYO-MODEL.md) |
+| `HD_ALLOW_PRIVATE_LLM` | `off` | `on` lets a person's own model URL point at a private or loopback address (a LAN Ollama). Leave off on a public server |
 | `HD_EMBED` | `auto` | `auto`, `ollama`, `local`, `off` |
 | `HD_EMBED_MODEL` | `all-minilm` | Ollama embedding model |
 | `HD_EMBED_LOCAL_MODEL` | `Xenova/all-MiniLM-L6-v2` | in-process ONNX model |
@@ -244,14 +254,14 @@ Without `HD_SMTP_URL` or `HD_MAIL_HTTP_URL`, every email stays in the in-app Out
 
 This compares design choices, not measured quality. I did not use or test the other products beyond their public pages and READMEs, so I make no claims about how well they work. Facts about other projects were read from their public READMEs and GitHub pages on 2026-12-04. Star counts are as of that date.
 
-| | Humpty & Dumpty | Closed hosted agents (Jack & Jill, as described in press) | Candidate-only open tools (career-ops, ai-job-search, Resume-Matcher) |
+| | Humpty & Dumpty | Closed and hosted (Jack & Jill, as described in press) | Candidate-only open tools (career-ops, ai-job-search, Resume-Matcher) |
 |---|---|---|---|
 | Who it serves | Candidates and employers | Candidates (Jack) and employers (Jill), per [TechCrunch](https://techcrunch.com/2025/10/16/jack-jill-raises-50-million-to-bring-conversational-ai-to-job-hunting) | Candidates. Their READMEs describe no employer side |
 | Source code | MIT, public | No public repository found (GitHub search, 2026-12-04) | MIT (career-ops, ai-job-search), Apache-2.0 (Resume-Matcher) |
 | Where it runs | Your machine or your host. There is no hosted instance of ours | The company's service | Your machine: career-ops in an AI CLI, ai-job-search on Claude Code, Resume-Matcher as a local app or Docker container |
-| Network of users | None yet | A live platform; TechCrunch (Oct 2025) reported nearly 50,000 users | None: single-user tools, though with large followings (stars below) |
+| Network of users | None yet | A live platform (usage figures are the company's own; not checked here) | None: single-user tools, though with large followings (stars below) |
 | Pricing | Free. You pay for your own hosting and any hosted model | Takes a commission on each successful hire, per TechCrunch | Free. ai-job-search needs Claude Code, which its README says has no free tier |
-| Agent integration (MCP) | MCP server, 15 tools ([docs/MCP.md](docs/MCP.md)) | Not checked | Resume-Matcher README describes an MCP server; career-ops and ai-job-search READMEs do not mention serving one |
+| Agent integration (MCP) | MCP server, 28 tools and 2 prompts ([docs/MCP.md](docs/MCP.md)) | Not checked | Resume-Matcher README describes an MCP server; career-ops and ai-job-search READMEs do not mention serving one |
 | Data and account | One SQLite file you hold, JSON export, hard delete. No account with us | Not checked | career-ops README: no telemetry and no backend of theirs. Resume-Matcher README: no account, SQLite file |
 | Contact with a person | Only after the candidate accepts an intro | Not checked | Drafts only. career-ops README: it never submits, "you press Submit" |
 
@@ -294,7 +304,7 @@ web (React 19, Vite)  ──/api──▶  server (Hono, node:sqlite)
 - **Ingest** (`server/src/ingest`): board registry, polite per-host fetching (one request at a time per host, a gap between requests, back-off on 429/5xx), robots.txt checked when reading a careers page, ATS mappers, aggregator feeds, dedupe, liveness check, DNS/file company claims.
 - **Voice** (`web/src/voice`): Silero VAD, Whisper (worker) or browser speech recognition, Kokoro (worker) or browser TTS, sentence-streamed with barge-in. Turn detection is a heuristic behind an `EndpointingPolicy` interface.
 - **Pixel kit** (`web/src/pixel`): small palette, integer-scaled canvas scenes, sprites for both characters, bundled fonts (no CDN).
-- **MCP** (`server/src/mcp`, `server/src/routes/mcp.ts`): 15 tools that each call one of the app's own `/api/humpty/*` or `/api/dumpty/*` routes as the token's owner, so every validation and consent rule applies. Tokens are stored as sha-256 only. See [docs/MCP.md](docs/MCP.md).
+- **MCP** (`server/src/mcp`, `server/src/routes/mcp.ts`): 28 tools (16 for candidates, 15 for employers, 3 shared) that each call one of the app's own `/api/humpty/*` or `/api/dumpty/*` routes as the token's owner, so every validation and consent rule applies. Tokens are stored as sha-256 only. See [docs/MCP.md](docs/MCP.md).
 - **Federation** (`server/src/federation*.ts`): signed JSON feeds of open roles and anonymised cards between instances an admin added, and signed intro messages. An intro still needs the candidate's yes on their own server. See [docs/FEDERATION.md](docs/FEDERATION.md).
 - **Audit log** (`server/src/audit.ts`): an append-only, hash-chained record of automated decisions, with no names or contact details. See [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 - **Candidate tools** (`server/src/routes/candidate-tools.ts`): posting liveness check, fit advice, CV and cover-letter drafts with a check that strips invented facts, PDF export. Draft or read-only; nothing is sent.

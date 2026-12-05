@@ -19,7 +19,7 @@ Important: this server has **no hosted endpoint**. It is self-hosted, so the lis
 | Hosted endpoint | None. Run your own instance (`node scripts/humpty.mjs`) |
 | Package on npm / PyPI | None. The package is not published |
 | Category suggestions | Recruiting and hiring; Jobs; Productivity |
-| Maturity | Early. Tested with the official SDK client over HTTP and stdio; Claude Code, Claude Desktop and Cursor were not driven (`docs/MCP.md`) |
+| Maturity | Early. 28 tools and 2 workflow prompts. Tested with the official SDK client over HTTP and stdio; the setup snippets for Claude Code, Claude Desktop and Cursor follow their docs but those apps were not driven (`docs/MCP.md`) |
 | Docs | https://github.com/vaibhav4046/humpty-dumpty/blob/main/docs/MCP.md |
 
 ## Long description
@@ -45,6 +45,13 @@ Tool results carry both `structuredContent` and a text copy. Which tools you see
 | `add_to_tracker` | writes | Save a job or change its status or note. Records only what you say; never applies |
 | `list_intros` | read-only | Introduction requests with pay, fit, the employer's pitch and exactly what would be shared |
 | `answer_intro` | acts, destructive | Accept or decline a pending intro. Accepting shares name, email and skills summary and cannot be undone. Needs `userHasConfirmed: true` |
+| `remove_from_tracker` | writes | Stop tracking a job |
+| `check_posting_open` | read-only, open world | Is this posting still open |
+| `fit_advice` | read-only | Fit advice for one job |
+| `tailor_cv` | read-only | Draft a tailored CV and cover letter (drafts only) |
+| `run_digest` | writes | Send yourself your digest now |
+| `get_settings` | read-only | Your settings (also on the employer side) |
+| `set_autopilot` | writes | Switch autopilot on or off; it only re-matches and notifies you (also on the employer side) |
 
 Resources: `humpty://profile`, `humpty://matches`.
 
@@ -58,6 +65,13 @@ Resources: `humpty://profile`, `humpty://matches`.
 | `update_brief` | writes | Change brief fields (versioned). The candidate-facing pitch is not editable here |
 | `shortlist` | read-only | Candidates ranked for a role, blind-first by default; never returns contact details |
 | `request_intro` | acts | Ask to be introduced to one candidate. A request only: the candidate must say yes. Needs a confirmed email and `userHasConfirmed: true` |
+| `employer_home` | read-only | Hiring overview |
+| `pipeline_board` | read-only | Pipeline board for a role |
+| `triage_candidate` | writes | Save or pass on a candidate |
+| `move_stage` | writes | Move a candidate to a pipeline stage |
+| `role_questions` | read-only | Open questions on a brief |
+| `answer_role_question` | writes | Answer or skip a brief question |
+| `run_digest`, `get_settings`, `set_autopilot` | as on the candidate side | Role digest now; settings; autopilot |
 
 Resource: `dumpty://roles`.
 
@@ -98,7 +112,7 @@ Claude Desktop (stdio relay, from a copy of the repository, Node 24):
 | Streamable HTTP, stateless, JSON responses, GET and DELETE answer 405 | `docs/MCP.md` "How it works, and limits"; `server/src/routes/mcp.ts` |
 | Stdio relay that forwards to the HTTP route | `docs/MCP.md` Claude Desktop section; `server/src/mcp-stdio.ts` |
 | Token facts: `hdp_` prefix, shown once, sha-256 only, optional expiry, revocable, 10 per account, works on `/api/mcp` only | `docs/MCP.md` "Security" (Tokens); `server/src/tokens.ts`; `server/src/routes/tokens.ts` |
-| Tool names, roles and hints | `server/src/mcp/tools.ts` (`TOOLS` array: 9 candidate, 6 company) and `docs/MCP.md` tables |
+| Tool names, roles and hints | `server/src/mcp/tools.ts` (`TOOLS` array plus `settingsTools`: 16 candidate, 15 company registrations, 31 in all; 2 prompts in `PROMPTS`) and `docs/MCP.md` tables |
 | Resources `humpty://profile`, `humpty://matches`, `dumpty://roles` | `server/src/mcp/tools.ts` `RESOURCES` |
 | Same routes, same consent rules; no tool contacts anyone | `docs/MCP.md` "Security"; `server/src/routes/mcp.ts` (`REACHABLE` regexp and loopback) |
 | `userHasConfirmed` guard on `answer_intro` and `request_intro`; a guard, not a lock | `docs/MCP.md` "Security"; `server/src/mcp/tools.ts` |

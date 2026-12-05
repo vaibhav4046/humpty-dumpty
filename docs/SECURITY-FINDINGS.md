@@ -40,6 +40,23 @@ Existing tests touched: the request helper in `mcp/mcp.test.ts`, `settings.test.
 
 Related small changes in the same pass: signed-out `POST /api/auth/resend-verification` (limited per IP and per address, same answer whether or not the address exists, mail-on only), and `extractYears` reading "one year", "a year" and "two years". Both have tests.
 
+### Third pass (2026-12-05)
+
+A review of the code added that day (own model keys, bearer tokens on the REST API, more MCP tools, the employer pipeline, CV upload, autopilot actions). No critical or high findings; these six survived an attempt to refute each one and are fixed. Tests are in `server/src/round3-security.test.ts`.
+
+| ID | Finding | Fix | Test |
+|---|---|---|---|
+| T-01 | **A read-only access token could download the full personal export** (`/api/me/export`, `/api/me/decisions/export`) | Both added to the routes tokens are refused on; only the signed-in person can export | `access tokens cannot download the personal data export` |
+| T-02 | **Webhook amplification.** No cap on hooks per account, every event goes to every hook with 3 retries, and the delivery log grew without limit | At most 5 hooks per account, 10 created per hour, the log keeps the newest 200 deliveries per account | `an account can hold at most MAX_WEBHOOKS_PER_USER webhooks` |
+| T-03 | **`HD_ALLOW_PRIVATE_LLM=on` opened every address,** including link-local and cloud metadata (169.254.169.254, fd00:ec2::254) | Those stay blocked even when private model servers are allowed (`isLinkLocalOrMetadata` in `netguard.ts`) | `link-local and cloud metadata addresses stay blocked` |
+| T-04 | **A person's model key could be sent over plain http** | Base URLs must be https unless the operator allows private model servers | `a model base URL must be https` |
+| T-05 | **Account deletion left the pipeline history and webhook delivery log** (which held an employer's private stage notes) | `eraseUser` deletes both | `erasing a person removes their pipeline history` |
+| T-06 | **`HD_SECRET_KEY` was parsed leniently** (any string decoding to 32 bytes, all zeros accepted) | Strict base64 of 32 bytes, not all zero | `HD_SECRET_KEY must be strict base64` |
+
+Bugs found the same day and fixed with regression tests (not security): a candidate who declined could be moved to hired (409 now), an employer could pass while an intro was pending and the candidate could still accept (now withdrawn), the daily digest re-suggested jobs the candidate voted down, a tailored CV could repeat a generated summary as fact, "90000-120000 GBP" read as 120000-120000, and a one-line pasted job description became the role title.
+
+Known limit: on Windows the `secret.key` file mode (0600) is not enforced; the file gets the data folder's permissions.
+
 ## 2. Open findings
 
 Not fixed, or only reduced. Ordered roughly by how much they matter for a public instance. O-01, O-05, O-06, O-07 and O-08 are fixed (section 1, second pass) and their numbers are not reused.

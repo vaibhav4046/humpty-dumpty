@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { ChatMessage, HiringBrief } from '../../../shared/types';
 import { api } from '../api';
 import type { DumptyHome, RoleWithMeta } from '../api';
+import { employerApi } from '../api.employer';
 import { AgentChatPanel } from '../components/AgentChatPanel';
 import { BrainNote } from '../components/BrainNote';
 import { PixelButton } from '../pixel/ui/PixelButton';
@@ -52,19 +53,28 @@ function HomeSummary({ home, onOpen }: { home: DumptyHome; onOpen(id: string, ta
 function NewRole({ onOpen, title }: { onOpen(id: string): void; title: string }) {
   const [t, setT] = useState('');
   const [company, setCompany] = useState('');
+  const [jd, setJd] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { const r = await api.dumpty.createRole(t.trim(), company.trim()); onOpen(r.role.id); } catch (er) { setErr((er as Error).message); } finally { setBusy(false); }
+    try {
+      // a pasted job description fills the brief at once; Dumpty then only asks what it does not say
+      const r = jd.trim().length >= 40 ? await employerApi.roleFromText({ text: jd.trim(), company: company.trim(), ...(t.trim() ? { title: t.trim() } : {}) }) : await api.dumpty.createRole(t.trim(), company.trim());
+      onOpen(r.role.id);
+    } catch (er) { setErr((er as Error).message); } finally { setBusy(false); }
   };
   return (
     <PixelPanel title={title} tone="cream">
       <form className="stack" onSubmit={create}>
         <p className="small">Give it a title, then describe who you need to Dumpty in a short chat. Nothing is published.</p>
-        <PixelInput label="Role title" value={t} onChange={(e) => setT(e.target.value)} required minLength={2} maxLength={120} placeholder="Founding Backend Engineer" />
+        <PixelInput label="Role title" value={t} onChange={(e) => setT(e.target.value)} required={jd.trim().length < 40} minLength={2} maxLength={120} placeholder="Founding Backend Engineer" />
         <PixelInput label="Company" value={company} onChange={(e) => setCompany(e.target.value)} required maxLength={120} />
+        <label className="emp-field small">Or paste a job description (optional)
+          <textarea className="px-input-inline" rows={5} value={jd} maxLength={20000} onChange={(e) => setJd(e.target.value)} placeholder="Paste the whole posting: Dumpty reads the title, must-haves, pay, team and interview steps from it." />
+        </label>
+        <p className="small muted">Introductions to real candidates need a verified company: claim your domain under Bring your roles first.</p>
         {err && <p className="err" role="alert">{err}</p>}
         <PixelButton type="submit" loading={busy}>Brief Dumpty</PixelButton>
       </form>

@@ -1,4 +1,5 @@
-// Personal access tokens (PATs) for tools that cannot hold a browser session, today the MCP server (docs/MCP.md).
+// Personal access tokens (PATs) for tools that cannot hold a browser session: the MCP server (docs/MCP.md) and scripts calling the
+// REST API with `Authorization: Bearer hdp_...` (docs/API.md). A 'read' token may only read; a 'write' token (the default) acts fully.
 // A token belongs to one user and acts with that user's role and nothing more. Only its sha-256 is stored (in kv, like invites
 // and pending flags), so a database leak does not leak usable tokens. The raw value is shown once, at creation.
 import { randomBytes } from 'node:crypto';
@@ -10,6 +11,11 @@ import { uid } from './text.ts';
 
 export const TOKEN_PREFIX = 'hdp_';
 export const MAX_TOKENS_PER_USER = 10;
+/** Calls one token may make per minute, MCP and REST together. An agent loop is fast but a person-sized task needs a few dozen. */
+export const TOKEN_CALLS_PER_MINUTE = 120;
+/** Wrong, expired or revoked tokens one address may send per minute before it is told to wait. */
+export const FAILED_TOKEN_AUTH_PER_MINUTE = 30;
+export type TokenScope = 'read' | 'write';
 const KEY = 'pat:';
 /** last_used is written at most this often, so a busy agent does not turn every call into a database write */
 const TOUCH_EVERY_MS = 60_000;
@@ -20,19 +26,23 @@ export interface TokenRecord {
   /** first characters of the token, so a person can tell their tokens apart in a list */
   hint: string;
   createdAt: string; expiresAt: string | null; lastUsedAt: string | null;
+  /** absent on tokens made before scopes existed: those are 'write' */
+  scope?: TokenScope;
 }
+
+export const tokenScope = (r: TokenRecord): TokenScope => r.scope ?? 'write';
 
 /** The list/creation view: the same record without the owner id. */
 export type TokenView = Omit<TokenRecord, 'userId'>;
-export const tokenView = ({ userId: _owner, ...rest }: TokenRecord): TokenView => rest;
+export const tokenView = ({ userId: _owner, ...rest }: TokenRecord): TokenView => ({ ...rest, scope: rest.scope ?? 'write' });
 
 const parse = (v: string): TokenRecord => JSON.parse(v) as TokenRecord;
 
-export function createAccessToken(db: Db, user: User, name: string, expiresInDays?: number): { token: string; record: TokenRecord } {
+export function createAccessToken(db: Db, user: User, name: string, expiresInDays?: number, scope: TokenScope = 'write'): { token: string; record: TokenRecord } {
   const token = TOKEN_PREFIX + randomBytes(32).toString('base64url');
   const record: TokenRecord = {
     id: uid('pat_'), userId: user.id, role: user.role, name, hint: `${token.slice(0, TOKEN_PREFIX.length + 4)}…`,
-    createdAt: nowIso(), expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 86_400_000).toISOString() : null, lastUsedAt: null,
+    createdAt: nowIso(), expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 86_400_000).toISOString() : null, lastUsedAt: null, scope,
   };
   db.kvSet(KEY + hashToken(token), JSON.stringify(record));
   return { token, record };

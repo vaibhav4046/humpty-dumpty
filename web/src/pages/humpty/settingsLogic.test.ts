@@ -3,7 +3,7 @@ import type { UserSettings } from '../../api.candidate';
 import { adminProblem, diffSettings, parseHideDays, settingsProblem } from './settingsLogic';
 
 const base: UserSettings = {
-  version: 1, autopilot: { enabled: false },
+  version: 1, autopilot: { enabled: false, tailorTop: 0, checkLiveness: true, autoTrackSaved: false },
   notifications: { digest: 'daily', minFit: 'Strong', channel: 'in-app', quietHours: { enabled: false, start: '22:00', end: '08:00', timezone: 'UTC' } },
   feed: { hideOlderThanDays: null, exploration: true, learnedRanking: true }, hiring: { blindFirst: false },
 };
@@ -18,6 +18,9 @@ describe('diffSettings', () => {
       notifications: { quietHours: { enabled: true, timezone: 'Europe/London' } },
       feed: { hideOlderThanDays: 30 },
     });
+  });
+  it('sends the autopilot actions that changed', () => {
+    expect(diffSettings(base, edit((s) => { s.autopilot.tailorTop = 2; s.autopilot.checkLiveness = false; }))).toEqual({ autopilot: { tailorTop: 2, checkLiveness: false } });
   });
 });
 

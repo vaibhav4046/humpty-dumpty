@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMPANIES_KEY, briefLocations, checkHttpsUrl, claimMissText, consentState, detectedRoles, friendlyMoveError, loadCompanies, locationChips, orderCriteria, splitBoardId } from './employerLogic';
+import { COMPANIES_KEY, STAGE_NAME, briefLocations, checkHttpsUrl, claimMissText, consentState, daysText, detectedRoles, friendlyMoveError, funnelSteps, loadCompanies, locationChips, orderCriteria, splitBoardId } from './employerLogic';
 
 describe('consentState', () => {
   it('maps pipeline stages to the candidate consent state', () => {
@@ -87,5 +87,23 @@ describe('remembered companies', () => {
   });
   it('survives corrupt storage', () => {
     expect(loadCompanies('u', { getItem: () => '{oops' })).toEqual([]);
+  });
+});
+
+describe('hiring stages and the funnel', () => {
+  it('treats screen, interview and offer as after the yes, and names every stage', () => {
+    for (const s of ['screen', 'interview', 'offer'] as const) expect(consentState(s, '')).toBe('accepted');
+    expect(STAGE_NAME.interview).toBe('Interview');
+  });
+  it('explains the new refusals in plain words', () => {
+    expect(friendlyMoveError('nothing past an intro request without the candidate saying yes to the introduction')).toMatch(/after the candidate says yes/);
+    expect(friendlyMoveError('verify your company before introducing real candidates')).toMatch(/claim its domain/);
+  });
+  it('turns the funnel into labelled steps and days', () => {
+    const steps = funnelSteps({ reached: { saved: 4, intro_requested: 3, hired: 1 }, current: {}, conversion: [{ from: 'saved', to: 'intro_requested', pct: 75 }, { from: 'offer', to: 'hired', pct: null }], medianDaysIntroToHire: 4.5, hires: 1, total: 4 });
+    expect(steps).toEqual([{ stage: 'intro_requested', label: 'Intro requested', reached: 3, pct: 75 }, { stage: 'hired', label: 'Hired', reached: 1, pct: null }]);
+    expect(daysText(4.5)).toBe('4.5 days');
+    expect(daysText(1)).toBe('1 day');
+    expect(daysText(null)).toBe('—');
   });
 });

@@ -11,12 +11,18 @@ import { applyProfileEdit, profileEditSchema, salaryRangeError, touchedQuestions
 import { parseCv } from '../cv.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
-import { embed } from '../embed.ts';
+import { embed, embedCached } from '../embed.ts';
 import { matchJobs } from '../matching.ts';
 import { evaluateAnswer, pickQuestion } from '../mock.ts';
 import * as repo from '../repo.ts';
 import { decideIntro, runCandidateDigest, salaryBenchmark } from '../services.ts';
 import { uid } from '../text.ts';
+import { llmFor } from '../userllm.ts';
+import { rateLimit } from '../auth.ts';
+import { deleteDraft, listDrafts } from '../drafts.ts';
+import { outreachDraft } from '../outreach.ts';
+import { TRACKER_STATUSES, followUpDraft, listTracker, saveTracker } from '../tracker.ts';
+import type { TrackerStatus } from '../tracker.ts';
 import { HttpError, body, sse } from './util.ts';
 
 const profileEdit = z.object({
@@ -85,12 +91,19 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
 
   // Paste a CV: preview what would be read, then apply. The text is parsed and dropped, never stored.
   r.post('/cv', async (c) => {
-    const { text, apply } = await body(c, z.object({ text: z.string().min(80, 'Paste more of your CV (at least a few lines).').max(30000), apply: z.boolean().default(false) }));
+    const { text, apply, bullets } = await body(c, z.object({
+      text: z.string().min(80, 'Paste more of your CV (at least a few lines).').max(30000), apply: z.boolean().default(false),
+      /** achievement lines the person ticked in the preview; only these are kept (none when omitted) */
+      bullets: z.array(z.string().max(400)).max(60).optional(),
+    }));
     const result = parseCv(text);
     if (!result.found.length) throw new HttpError(400,'Could not find a job title, skills or dates in that text. Paste the experience and skills sections.');
-    if (!apply) return c.json({ found: result.found, ignored: result.ignored, applied: false });
+    const roles = result.patch.experience ?? [];
+    if (!apply) return c.json({ found: result.found, ignored: result.ignored, applied: false, roles });
     const u = c.get('user');
-    const merged = mergeProfile(repo.getOrCreateCandidate(db, u).profile, result.patch);
+    const approved = new Set(bullets ?? []);
+    const experience = roles.map((r) => { const kept = (r.bullets ?? []).filter((x) => approved.has(x)); return kept.length ? { ...r, bullets: kept } : { title: r.title, company: r.company, period: r.period }; });
+    const merged = mergeProfile(repo.getOrCreateCandidate(db, u).profile, { ...result.patch, ...(roles.length ? { experience } : {}) });
     repo.saveProfile(db, u.id, merged);
     return c.json({ found: result.found, ignored: result.ignored, applied: true, profile: merged });
   });
@@ -105,7 +118,7 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     const { profile } = repo.getOrCreateCandidate(db, u);
     const votes = new Map(db.all<{ job_id: string; vote: number }>('SELECT job_id, vote FROM job_votes WHERE user_id = ?', u.id).map((v) => [v.job_id, v.vote]));
-    const matches = await matchJobs(profile, repo.allJobs(db), { embed: (t) => embed(db, t), votes, min: 45, limit: 30 });
+    const matches = await matchJobs(profile, repo.allJobs(db), { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, min: 45, limit: 30 });
     const tracked = new Set(db.all<{ job_id: string }>('SELECT job_id FROM tracker WHERE user_id = ?', u.id).map((t) => t.job_id));
     return c.json({ matches: matches.filter((m) => votes.get(m.job.id) !== -1).map((m) => ({ ...m, tracked: tracked.has(m.job.id) })), ready: profile.completeness >= 0.4 });
   });
@@ -120,18 +133,39 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     return c.json({ ok: true });
   });
 
+  // items carry appliedAt, nextActionAt (follow-up date), followUpNote, followUpDue, postingClosed and, when due, a follow-up draft
   r.get('/tracker', (c) => {
-    const rows = db.all<{ id: string; job_id: string; status: string; note: string; updated_at: string }>('SELECT * FROM tracker WHERE user_id = ? ORDER BY updated_at DESC', c.get('user').id);
-    return c.json({ items: rows.flatMap((t) => { const job = repo.getJob(db, t.job_id); return job ? [{ id: t.id, job, status: t.status, note: t.note, updatedAt: t.updated_at }] : []; }) });
+    const u = c.get('user');
+    return c.json({ items: listTracker(db, u.id).map((t) => ({ ...t, followUpDraft: t.followUpDue ? followUpDraft(t.job, u.name, t.appliedAt) : null })) });
   });
 
   r.put('/tracker/:jobId', async (c) => {
-    const b = await body(c, z.object({ status: z.enum(['saved', 'applied', 'interviewing', 'offer', 'rejected']), note: z.string().max(500).optional() }));
+    const b = await body(c, z.object({
+      status: z.enum(TRACKER_STATUSES as [TrackerStatus, ...TrackerStatus[]]), note: z.string().max(500).optional(),
+      nextActionAt: z.string().datetime({ offset: true }).nullable().optional(), followUpNote: z.string().max(500).optional(),
+    }));
     const jobId = c.req.param('jobId');
     if (!repo.getJob(db, jobId)) throw new HttpError(404, 'job not found');
-    const u = c.get('user');
-    db.run('INSERT INTO tracker (id, user_id, job_id, status, note, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, job_id) DO UPDATE SET status = excluded.status, note = excluded.note, updated_at = excluded.updated_at', uid('tr_'), u.id, jobId, b.status, b.note ?? '', nowIso());
+    saveTracker(db, c.get('user').id, jobId, { ...b, nextActionAt: b.nextActionAt === undefined || b.nextActionAt === null ? b.nextActionAt : new Date(b.nextActionAt).toISOString() });
     return c.json({ ok: true });
+  });
+
+  // Application drafts autopilot prepared (tailorTop). Read and delete only: they are never sent anywhere.
+  r.get('/drafts', (c) => c.json({ drafts: listDrafts(db, c.get('user').id) }));
+  r.delete('/drafts/:id', (c) => {
+    if (!deleteDraft(db, c.get('user').id, c.req.param('id'))) throw new HttpError(404, 'draft not found');
+    return c.json({ ok: true });
+  });
+
+  // A note the candidate can send the hiring team themselves (board roles have no employer here to introduce them to).
+  r.post('/jobs/:id/outreach-draft', (c) => {
+    const u = c.get('user');
+    if (!rateLimit(`outreach:${u.id}`, 30, 3600_000)) throw new HttpError(429, 'outreach drafts are limited to 30 an hour');
+    const job = repo.getJob(db, c.req.param('id'));
+    if (!job) throw new HttpError(404, 'job not found');
+    const { profile } = repo.getOrCreateCandidate(db, u);
+    if (!profile.currentTitle && !profile.skills.length) throw new HttpError(400, 'your profile has no title or skills yet; add them (or import your CV) first, so the note has something true to say');
+    return c.json({ jobId: job.id, job: { title: job.title, company: job.company }, ...outreachDraft(profile, u.name, job) });
   });
 
   r.delete('/tracker/:jobId', (c) => {
@@ -153,6 +187,8 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     const intro = repo.introsForCandidate(db, u.id).find((i) => i.id === c.req.param('id'));
     if (!intro) throw new HttpError(404, 'intro not found');
+    // a withdrawn request (the employer passed, or you withdrew) cannot be answered: answering would share details nobody is waiting for
+    if (intro.status !== 'requested') throw new HttpError(409, `this introduction is already ${intro.status}`);
     await decideIntro(db, intro, accept);
     return c.json({ ok: true, status: accept ? 'accepted' : 'declined' });
   });
@@ -166,7 +202,7 @@ export function humptyRoutes(db: Db): Hono<AuthEnv> {
 
   r.post('/mock/feedback', async (c) => {
     const b = await body(c, z.object({ question: z.string().max(500), answer: z.string().min(1).max(4000) }));
-    return c.json(await evaluateAnswer(b.question, b.answer));
+    return c.json(await evaluateAnswer(b.question, b.answer, llmFor(db, c.get('user').id)));
   });
 
   r.get('/salary', (c) => {

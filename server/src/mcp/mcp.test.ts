@@ -12,6 +12,7 @@ import type { AuthEnv } from '../auth.ts';
 import { createApp } from '../app.ts';
 import { openDb } from '../db.ts';
 import { seedDatabase } from '../seed.ts';
+import { verifyRoleCompany } from '../hiring.testkit.ts';
 import { MCP_CALLS_PER_MINUTE } from '../routes/mcp.ts';
 
 process.env.HD_LLM = 'off';
@@ -117,10 +118,10 @@ test('tokens: shown once, stored hashed, session-only, scoped to the owner, expi
   assert.equal(((await bob.req('GET', '/api/tokens')).body.tokens as Json[]).length, 0, 'tokens are per user');
   assert.equal((await bob.req('DELETE', `/api/tokens/${t.id}`)).status, 404, 'cannot revoke someone else\'s token');
 
-  // a token cannot manage tokens: it is not a session
+  // a token cannot manage tokens, even though it opens the rest of the REST API (rest-bearer.test.ts)
   const viaBearer = await w.app.request('/api/tokens', { method: 'GET', headers: { authorization: `Bearer ${t.token}` } });
-  assert.equal(viaBearer.status, 401);
-  // ... and it does not open the rest of the API either
+  assert.equal(viaBearer.status, 403);
+  // GET /api/me stays a session question (the web app's "am I signed in")
   const me = (await (await w.app.request('/api/me', { headers: { authorization: `Bearer ${t.token}` } })).json()) as Json;
   assert.equal(me.user, null);
 
@@ -147,8 +148,8 @@ test('mcp: a candidate token sees and can call only candidate tools; a company t
 
   const candTools = await names(cand);
   const bossTools = await names(boss);
-  assert.deepEqual(candTools.sort(), ['add_to_tracker', 'answer_intro', 'explain_match', 'get_job', 'get_profile', 'list_intros', 'list_tracker', 'search_jobs', 'update_profile']);
-  assert.deepEqual(bossTools.sort(), ['create_role', 'get_brief', 'list_roles', 'request_intro', 'shortlist', 'update_brief']);
+  assert.deepEqual(candTools.sort(), ['add_to_tracker', 'answer_intro', 'check_posting_open', 'explain_match', 'fit_advice', 'get_job', 'get_profile', 'get_settings', 'list_intros', 'list_tracker', 'remove_from_tracker', 'run_digest', 'search_jobs', 'set_autopilot', 'tailor_cv', 'update_profile']);
+  assert.deepEqual(bossTools.sort(), ['answer_role_question', 'create_role', 'employer_home', 'get_brief', 'get_settings', 'list_roles', 'move_stage', 'pipeline_board', 'request_intro', 'role_questions', 'run_digest', 'set_autopilot', 'shortlist', 'triage_candidate', 'update_brief']);
 
   assert.equal((await run(cand, 'create_role', { title: 'Sneaky', company: 'Acme' })).ok, false, 'candidate cannot create a role');
   assert.equal((await run(cand, 'list_roles')).ok, false);
@@ -242,6 +243,7 @@ test('mcp: company flow ends in an intro REQUEST that still needs the candidate\
   const made = await run(boss, 'create_role', { title: 'Senior Backend Engineer', company: 'Globex' });
   assert.equal(made.ok, true, made.text);
   const roleId = made.data.role.id as string;
+  verifyRoleCompany(w.db, roleId); // real people are only introduced under a verified company
   assert.equal(made.data.role.blind, true, 'blind-first is the default');
   assert.equal((await run(boss, 'list_roles')).data.roles.length, 1);
 
@@ -315,6 +317,7 @@ test('mcp: a declined intro shares nothing', async () => {
   await run(cand, 'update_profile', { currentTitle: 'Backend Engineer', yearsExperience: 5, location: 'Leeds', remotePref: 'remote', openness: 'active', skills: { add: ['Python', 'PostgreSQL', 'AWS'] }, goals: { add: ['grow'] } });
   await candWeb.req('POST', '/api/humpty/network', { optIn: true });
   const roleId = (await run(boss, 'create_role', { title: 'Backend Engineer', company: 'Initech' })).data.role.id as string;
+  verifyRoleCompany(w.db, roleId);
   await run(boss, 'update_brief', { roleId, seniority: 'mid', skills: ['Python', 'PostgreSQL', 'AWS'], location: 'Leeds', remote: 'remote', roleSummary: 'Build APIs.' });
   const real = ((await run(boss, 'shortlist', { roleId, limit: 40 })).data.candidates as Json[]).find((c) => !c.isDemo);
   assert.ok(real);
@@ -356,4 +359,79 @@ test('mcp stdio entry: a real server, a real child process, a real client (HD_UR
   } finally {
     server.close();
   }
+});
+
+test('mcp: new candidate tools (fit, open check, tailor, untrack, settings) run through the real routes', async () => {
+  const w = await world();
+  const cand = await w.connect((await w.mint(await w.signup('candidate', 'nt@example.com', 'Nia Tools'))).token);
+  assert.equal((await run(cand, 'update_profile', { currentTitle: 'Backend Engineer', yearsExperience: 5, skills: { add: ['Python', 'PostgreSQL'] } })).ok, true);
+  const jobId = (await run(cand, 'search_jobs', { limit: 1 })).data.jobs[0].id as string;
+
+  const fit = await run(cand, 'fit_advice', { jobId });
+  assert.equal(fit.ok, true, fit.text);
+  const draft = await run(cand, 'tailor_cv', { jobId });
+  assert.equal(draft.ok, true, draft.text);
+  assert.equal(typeof draft.data.cv, 'string');
+  assert.equal((await run(cand, 'check_posting_open', {})).ok, false, 'needs exactly one of jobId or url');
+
+  assert.equal((await run(cand, 'add_to_tracker', { jobId })).ok, true);
+  assert.equal((await run(cand, 'remove_from_tracker', { jobId })).ok, true);
+  assert.equal((await run(cand, 'list_tracker')).data.items.length, 0);
+
+  assert.equal((await run(cand, 'get_settings')).data.settings.autopilot.enabled, false);
+  assert.equal((await run(cand, 'set_autopilot', { enabled: true })).data.settings.autopilot.enabled, true);
+  await cand.close();
+});
+
+test('mcp: company pipeline tools (home, questions, triage, board, move stage)', async () => {
+  const w = await world();
+  const boss = await w.connect((await w.mint(await w.signup('company', 'pt@example.com', 'Pat Pipe'))).token);
+  const roleId = (await run(boss, 'create_role', { title: 'Data Engineer', company: 'Initech' })).data.role.id as string;
+  assert.equal((await run(boss, 'employer_home')).data.roles.length, 1);
+
+  const qs = await run(boss, 'role_questions', { roleId });
+  assert.equal(qs.ok, true, qs.text);
+  assert.ok(qs.data.questions.length > 0);
+  const ans = await run(boss, 'answer_role_question', { roleId, key: 'skills', answer: { text: 'Python, SQL, Airflow' } });
+  assert.equal(ans.ok, true, ans.text);
+  assert.equal((await run(boss, 'answer_role_question', { roleId, key: 'level', skip: true })).ok, true);
+  assert.equal((await run(boss, 'answer_role_question', { roleId, key: 'nonsense', answer: { text: 'x' } })).ok, false, 'unknown keys are refused by the route');
+
+  const cid = (await run(boss, 'shortlist', { roleId, limit: 5 })).data.candidates[0]?.candidateId as string | undefined;
+  assert.ok(cid, 'the seed gives at least one candidate');
+  assert.equal((await run(boss, 'triage_candidate', { roleId, candidateId: cid, action: 'save' })).ok, true);
+  const board = await run(boss, 'pipeline_board', { roleId });
+  assert.equal(board.ok, true, board.text);
+  const moved = await run(boss, 'move_stage', { roleId, candidateId: cid, stage: 'archived' });
+  assert.equal(moved.ok, true, moved.text);
+  assert.equal((await run(boss, 'move_stage', { roleId, candidateId: cid, stage: 'intro_made' })).ok, false, 'intro stages only move through consent');
+  await boss.close();
+});
+
+test('mcp: a read-only token sees only read tools and cannot write through the loopback', async () => {
+  const w = await world();
+  const web = await w.signup('candidate', 'ro@example.com', 'Rho Only');
+  const r = await web.req('POST', '/api/tokens', { name: 'reader', scope: 'read' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.scope, 'read');
+  const cand = await w.connect(r.body.token);
+  const tools = await names(cand);
+  assert.ok(tools.includes('search_jobs') && tools.includes('tailor_cv') && tools.includes('get_settings'));
+  for (const t of ['update_profile', 'add_to_tracker', 'answer_intro', 'set_autopilot', 'remove_from_tracker']) assert.ok(!tools.includes(t), `${t} is hidden`);
+  assert.equal((await run(cand, 'update_profile', { currentTitle: 'x' })).ok, false);
+  await cand.close();
+});
+
+test('mcp: prompts daily_job_hunt (candidate) and fill_role (company)', async () => {
+  const w = await world();
+  const cand = await w.connect((await w.mint(await w.signup('candidate', 'pr@example.com', 'Pro Mpt'))).token);
+  const boss = await w.connect((await w.mint(await w.signup('company', 'pb@example.com', 'Pro Boss'))).token);
+  assert.deepEqual((await cand.listPrompts()).prompts.map((p) => p.name), ['daily_job_hunt']);
+  assert.deepEqual((await boss.listPrompts()).prompts.map((p) => p.name), ['fill_role']);
+  const hunt = (await cand.getPrompt({ name: 'daily_job_hunt', arguments: { focus: 'rust' } })).messages[0].content as { text: string };
+  assert.match(hunt.text, /rust/);
+  assert.match(hunt.text, /Never apply/);
+  const fill = (await boss.getPrompt({ name: 'fill_role', arguments: {} })).messages[0].content as { text: string };
+  assert.match(fill.text, /userHasConfirmed true/);
+  await cand.close(); await boss.close();
 });

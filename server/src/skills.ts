@@ -440,7 +440,9 @@ export function extractSalary(text: string, opts: { bare?: boolean } = {}): Sala
       const bv = !b.like && b.v < 1000 && a.k ? b.v * 1000 : b.v;
       const aLike = a.like || (av !== a.v);
       const bLike = b.like || (bv !== b.v);
-      if (aLike && bLike && av >= 10000 && bv >= av && bv <= 5000000) return { min: av, max: bv, currency: a.cur ?? b.cur ?? text2currency() };
+      // "90000-120000 GBP": a currency or unit on one end marks the whole range; two plain pay-sized numbers in a close range are pay too
+      const plainPair = !a.hasMark && !b.hasMark && av <= 1000000 && bv <= av * 3;
+      if ((aLike || bLike || plainPair) && av >= 10000 && bv >= av && bv <= 5000000) return { min: av, max: bv, currency: a.cur ?? b.cur ?? text2currency() };
     }
     if (!a.like || a.v < 10000 || a.v > 5000000) continue;
     const before = text.slice(Math.max(0, a.start - 22), a.start);
@@ -469,7 +471,8 @@ export function companyFromText(text: string): string | null {
   const m = text.match(/\b(?:at|for|with|join(?:ed)?)\s+([A-Z][A-Za-z0-9&.\-]+(?:\s+[A-Z][A-Za-z0-9&.\-]+){0,2})/);
   if (!m) return null;
   const c = m[1].trim();
-  return /^(The|My|A|An|I|It|We|London|New York|San Francisco)$/i.test(c) ? null : c;
+  // a CV section heading after "with"/"at" across a line break is not an employer
+  return /^(The|My|A|An|I|It|We|London|New York|San Francisco|Highlights|Summary|Experience|Skills|Education|Projects|Certifications?)$/i.test(c) ? null : c;
 }
 
 export function nameFromText(text: string): string | null {

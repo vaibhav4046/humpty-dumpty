@@ -1,4 +1,18 @@
+import { createHash } from 'node:crypto';
 import { config } from './config.ts';
+import { guardedFetch, isLinkLocalOrMetadata } from './netguard.ts';
+
+/**
+ * Which model a call goes to. `source: 'operator'` (or no target at all) is the server's own configuration, unchanged. A `'user'` target
+ * is someone's own key (userllm.ts llmFor): its text is always redacted, and a custom base URL is fetched through guardedFetch.
+ */
+export interface LlmTarget {
+  kind: 'claude' | 'openai' | 'ollama' | 'off';
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  source: 'user' | 'operator';
+}
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
@@ -110,6 +124,17 @@ interface Endpoint {
   hosted: boolean;
   preset: string;
   warning: string;
+  /** a user's own key (operator endpoints use HD_LLM_KEY / the SDK's environment) */
+  apiKey?: string;
+  /** user-chosen URL: connect only to public addresses (netguard) */
+  guarded?: boolean;
+}
+
+/** A user's own model as an Endpoint. Always counted as hosted, so chat text is redacted before it leaves. */
+function userEndpoint(t: LlmTarget): Endpoint {
+  const common = { model: t.model, hosted: true, preset: 'user', apiKey: t.apiKey, modelsUrl: '' };
+  if (t.kind === 'claude') return { ...common, kind: 'claude', chatUrl: '', warning: 'Your own Claude key: chat text goes to Anthropic.' };
+  return { ...common, kind: 'openai', chatUrl: joinUrl(t.baseUrl, '/chat/completions'), guarded: true, warning: 'Your own model: chat text goes to the provider you chose.' };
 }
 
 const ollamaEndpoint = (url: string): Endpoint => {
@@ -223,9 +248,9 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Pro
   }
 }
 
-function headers(): Record<string, string> {
+function headers(key = config.llmApiKey): Record<string, string> {
   const h: Record<string, string> = { 'content-type': 'application/json' };
-  if (config.llmApiKey) h.authorization = `Bearer ${config.llmApiKey}`;
+  if (key) h.authorization = `Bearer ${key}`;
   return h;
 }
 
@@ -317,6 +342,11 @@ export function llmReady(): boolean {
   return status.available && warm;
 }
 
+/** llmReady() for a target: a person's own model is tried whenever it is set (a failure falls back to the rules brain per call). */
+export function llmReadyFor(t?: LlmTarget): boolean {
+  return t?.source === 'user' ? t.kind !== 'off' : llmReady();
+}
+
 export function llmWarm(): boolean {
   return warm;
 }
@@ -340,12 +370,18 @@ interface ChatOpts {
   timeoutMs?: number;
   /** abort if no token arrives in this long (default 12s once warm) */
   firstTokenMs?: number;
+  /** whose model to use; default (undefined or source 'operator') = the server's own configuration */
+  target?: LlmTarget;
 }
 
 /** Stream tokens from the model. Throws on transport error/timeouts (caller falls back to the offline brain). */
 export async function* streamChat(messages: LlmMessage[], opts: ChatOpts = {}): AsyncGenerator<string> {
-  const ep = currentEndpoint();
+  const t = opts.target;
+  const ep = t?.source === 'user' ? (t.kind === 'off' ? null : userEndpoint(t)) : currentEndpoint();
   if (!ep) throw new Error('no llm endpoint available');
+  const post = ep.guarded
+    ? (url: string, init: RequestInit) => guardedFetch(url, { ...init, guard: config.allowPrivateLlm ? { isPrivate: isLinkLocalOrMetadata } : {} })
+    : fetch;
   const sent = ep.hosted ? redactMessages(messages) : messages;
   const ctl = new AbortController();
   const overall = setTimeout(() => ctl.abort(new Error('llm timeout')), opts.timeoutMs ?? config.llmTimeoutMs);
@@ -359,9 +395,9 @@ export async function* streamChat(messages: LlmMessage[], opts: ChatOpts = {}): 
       return;
     }
     const ollama = ep.kind === 'ollama';
-    const res = await fetch(ep.chatUrl, {
+    const res = await post(ep.chatUrl, {
       method: 'POST',
-      headers: headers(),
+      headers: ep.apiKey ? headers(ep.apiKey) : headers(),
       signal: ctl.signal,
       body: JSON.stringify(
         ollama
@@ -414,14 +450,28 @@ let claudeClient: InstanceType<ClaudeSdk['default']> | null = null;
 /** tests swap this for a fake client */
 export const claudeHooks: { client: unknown } = { client: null };
 
-async function claude(): Promise<InstanceType<ClaudeSdk['default']>> {
+/** Clients for people's own keys, keyed by the key's sha-256 (the key itself is never a map key or logged). Oldest dropped first. */
+const userClients = new Map<string, InstanceType<ClaudeSdk['default']>>();
+const USER_CLIENTS_MAX = 32;
+
+async function claude(apiKey?: string): Promise<InstanceType<ClaudeSdk['default']>> {
   if (claudeHooks.client) return claudeHooks.client as InstanceType<ClaudeSdk['default']>;
-  if (!claudeClient) {
-    const { default: Anthropic } = await import('@anthropic-ai/sdk');
-    claudeClient = new Anthropic(); // credentials come from the environment
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  if (!apiKey) {
+    if (!claudeClient) claudeClient = new Anthropic(); // operator credentials come from the environment
+    return claudeClient;
   }
-  return claudeClient;
+  const id = createHash('sha256').update(apiKey).digest('hex');
+  // authToken: null, so the operator's ANTHROPIC_AUTH_TOKEN is never sent along with someone else's key
+  const c = userClients.get(id) ?? new Anthropic({ apiKey, authToken: null, maxRetries: 1 });
+  userClients.delete(id);
+  userClients.set(id, c);
+  if (userClients.size > USER_CLIENTS_MAX) userClients.delete(userClients.keys().next().value as string);
+  return c;
 }
+
+/** Server-side fallback exists for Opus 5.5 and Sonnet 5.5 only; Haiku 5.5 (and anything else) gets a plain request. */
+export const claudeHasFallback = (model: string): boolean => /^claude-(opus|sonnet)-5-5/.test(model);
 
 async function probeClaude(ep: Endpoint, ms: number): Promise<ProbeResult> {
   try {
@@ -446,12 +496,12 @@ export function toClaudeMessages(messages: LlmMessage[], json: boolean): { syste
 }
 
 async function* streamClaude(ep: Endpoint, messages: LlmMessage[], opts: ChatOpts, signal: AbortSignal, alive: () => void): AsyncGenerator<string> {
-  const client = await claude();
+  const client = await claude(ep.apiKey);
   const shaped = toClaudeMessages(messages, !!opts.json);
   // Thinking is always on for this model family and shares max_tokens with the answer, so the cap is far above the answer size.
   const stream = client.beta.messages.stream({
     model: ep.model, max_tokens: Math.max(8000, (opts.maxTokens ?? 400) * 8),
-    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    ...(claudeHasFallback(ep.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     output_config: { effort: config.claudeEffort },
     ...(shaped.system ? { system: shaped.system } : {}),
     messages: shaped.messages,

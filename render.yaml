@@ -45,6 +45,8 @@ services:
         sync: false
       - key: HD_LLM_KEY
         sync: false
+      - key: HD_SECRET_KEY          # openssl rand -base64 32. Encrypts the model keys people save; the disk is ephemeral, so without it they re-enter keys after a restart
+        sync: false
       - key: ANTHROPIC_API_KEY      # optional: with a key set, HD_LLM=auto uses Claude (HD_CLAUDE_MODEL, default claude-opus-5-5)
         sync: false
       - key: HD_ADMIN_EMAIL         # set before anyone signs up, or the first account becomes the admin

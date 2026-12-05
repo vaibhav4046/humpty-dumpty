@@ -27,6 +27,7 @@ import { hiringRoutes } from './routes/hiring.ts';
 import { humptyRoutes } from './routes/humpty.ts';
 import { inviteRoutes } from './routes/invites.ts';
 import { mcpRoutes } from './routes/mcp.ts';
+import { modelRoutes } from './routes/model.ts';
 import { settingsRoutes } from './routes/settings.ts';
 import { supplyRoutes } from './routes/supply.ts';
 import { isAdmin, registrationOpen } from './settings.ts';
@@ -39,6 +40,7 @@ const signup = z.object({
 });
 
 export const MAX_BODY_BYTES = 1024 * 1024;
+export const OPENAPI_PATH = resolve(import.meta.dirname, '../../docs/openapi.json');
 
 /**
  * Content-Security-Policy for the built app. Scripts come only from this origin (no inline, no eval; 'wasm-unsafe-eval' is for the
@@ -173,6 +175,12 @@ export function createApp(db: Db): Hono<AuthEnv> {
 
   app.get('/api/me', (c) => c.json({ user: userFromRequest(db, c) }));
 
+  // the hand-written API description (docs/openapi.json), public like /api/health; read per request so an edit shows without a restart
+  app.get('/api/openapi.json', (c) => {
+    if (!existsSync(OPENAPI_PATH)) return c.json({ error: 'openapi.json is not part of this build' }, 404);
+    return c.body(readFileSync(OPENAPI_PATH, 'utf8'), 200, { 'content-type': 'application/json; charset=utf-8' });
+  });
+
   app.route('/api', accountRoutes(db));
   app.route('/api/humpty/tools', candidateToolRoutes(db)); // draft/read-only candidate tools (liveness, fit, tailor, pdf)
   app.route('/api/humpty', candidateRoutes(db)); // before humptyRoutes on purpose: its GET /matches and /intros take precedence
@@ -185,6 +193,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api', settingsRoutes(db));
   app.route('/api', adminQueueRoutes(db)); // admin review queue for refused domain claims
   app.route('/api', auditRoutes(db)); // GET /api/me/decisions, export, chain check
+  app.route('/api', modelRoutes(db)); // /api/me/llm: a person's own model key (cookie session only), see docs/BYO-MODEL.md
   app.route('/', federationRoutes(db)); // /.well-known/humpty-federation.json, /api/federation/*, /api/admin/federation/*
   app.route('/api', mcpRoutes(db, app)); // /api/tokens (cookie auth) and /api/mcp (bearer token), see docs/MCP.md
 

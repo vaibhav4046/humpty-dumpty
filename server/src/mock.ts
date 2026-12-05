@@ -1,4 +1,5 @@
-import { completeJson, llmReady } from './llm.ts';
+import { completeJson, llmReadyFor } from './llm.ts';
+import type { LlmTarget } from './llm.ts';
 import { extractSkills } from './skills.ts';
 import { hash32 } from './text.ts';
 import type { Job } from '../../shared/types.ts';
@@ -31,10 +32,29 @@ const BY_SKILL: Record<string, string> = {
   Marketing: 'How do you measure whether a channel is actually working?',
 };
 
+/** General per-skill templates for any skill without a hand-written question. */
+const SKILL_TEMPLATES: Array<(s: string) => string> = [
+  (s) => `What is the hardest problem you have solved with ${s}, and what would you do differently now?`,
+  (s) => `How do you keep ${s} work reliable as it grows? Give a real example.`,
+  (s) => `Walk me through a decision you made about how to use ${s}, and the trade-offs you weighed.`,
+];
+const DUTY_RE = /^\s*(?:[-*•·]\s*)(.{20,140}?)\.?\s*$/;
+
+/** A duty line from the job's own description ("- Own our payments ledger"), so a question can be about this role's real work. */
+export function dutyLines(description: string): string[] {
+  return description.split(/\r?\n/).map((l) => l.match(DUTY_RE)?.[1]?.trim() ?? '').filter((l) => l && !/[<>{}]|https?:/i.test(l)).slice(0, 8);
+}
+
+/**
+ * Practice question n for this job (or for the profile when there is no job). With a job, questions come only from the job's own
+ * required skills and its description: never from a skill the job does not ask for. Without one, only from the person's skills.
+ * Every third question is behavioural.
+ */
 export function pickQuestion(job: Job | undefined, skills: string[], n: number): string {
-  const pool: string[] = [];
-  for (const s of [...(job?.skills ?? []), ...skills]) if (BY_SKILL[s]) pool.push(BY_SKILL[s]);
   const seed = hash32(`${job?.id ?? 'x'}${n}`);
+  const subject = job ? [...new Set([...job.skills, ...extractSkills(job.description, { strict: true }).filter((s) => job.skills.includes(s) || skills.includes(s))])] : skills;
+  const pool = subject.map((s, i) => BY_SKILL[s] ?? SKILL_TEMPLATES[(seed + i) % SKILL_TEMPLATES.length](s));
+  for (const d of job ? dutyLines(job.description).slice(0, 3) : []) pool.push(`This role includes: "${d}". Tell me about a time you did something similar, or how you would approach it.`);
   if (n % 3 === 2 || !pool.length) return BEHAVIOURAL[seed % BEHAVIOURAL.length];
   return pool[seed % pool.length];
 }
@@ -186,8 +206,8 @@ export function heuristicFeedback(question: string, answer: string, modelFailed 
   return { score, strengths: strengths.slice(0, 3), improvements: improvements.slice(0, 3), tip, engine: 'heuristic', signals, label };
 }
 
-export async function evaluateAnswer(question: string, answer: string): Promise<Feedback> {
-  if (!llmReady()) return heuristicFeedback(question, answer);
+export async function evaluateAnswer(question: string, answer: string, target?: LlmTarget): Promise<Feedback> {
+  if (!llmReadyFor(target)) return heuristicFeedback(question, answer);
   const base = heuristicFeedback(question, answer, true);
   // a one-word or repeated answer has nothing to score, whatever a model might say
   if (base.score === 0) return { ...base, label: LABEL_RULES.replace('no AI model connected', 'nothing to score') };
@@ -196,7 +216,7 @@ export async function evaluateAnswer(question: string, answer: string): Promise<
       { role: 'system', content: 'You are a blunt, kind interview coach. Score the answer 0-100 and return JSON: {"score":number,"strengths":[max 3 short strings],"improvements":[max 3 short strings],"tip":"one sentence"}. Judge specificity, ownership, results, structure. Do not invent facts.' },
       { role: 'user', content: `Question: ${question}\nAnswer: ${answer.slice(0, 2000)}` },
     ],
-    { timeoutMs: 25000, maxTokens: 350 },
+    { timeoutMs: 25000, maxTokens: 350, target },
   );
   if (!raw || typeof raw.score !== 'number') return base;
   const arr = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string').slice(0, 3) : []);

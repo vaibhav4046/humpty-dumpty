@@ -1,3 +1,4 @@
+import { verifyRoleCompany } from './hiring.testkit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Hono } from 'hono';
@@ -56,6 +57,7 @@ async function setup() {
     skills: ['TypeScript', 'React'], location: 'Leeds', remote: 'hybrid', salaryMin: 70000, salaryMax: 85000, currency: 'GBP',
     pitch: 'Small team, real ownership of the design system, hybrid in Leeds. Come and build it with us.',
   });
+  verifyRoleCompany(db, role.id);
   return { db, cand, boss, role, userId: su.body.user.id as string };
 }
 
@@ -189,8 +191,13 @@ test('pipeline: reachable by PUT and POST, returns the board, refuses hired -> s
   const board = (await boss.req('GET', `/api/dumpty/roles/${role.id}/pipeline/board`)).body;
   assert.equal(board.counts.saved, 1);
   assert.equal(board.total, 1);
+  // saved -> hired skips the consent: refused (a hire needs the candidate's yes to an introduction)
+  assert.equal((await boss.req('POST', `/api/dumpty/roles/${role.id}/pipeline/${seed.candidateId}`, { stage: 'hired' })).status, 409);
+  repo.createIntro(db, role.id, seed.candidateId, 'pitch', null);
+  db.run("UPDATE intros SET status = 'accepted' WHERE role_id = ? AND candidate_id = ?", role.id, seed.candidateId);
+  repo.setStage(db, role.id, seed.candidateId, 'intro_made');
   const hire = await boss.req('POST', `/api/dumpty/roles/${role.id}/pipeline/${seed.candidateId}`, { stage: 'hired', note: 'starts in March' });
-  assert.equal(hire.status, 200);
+  assert.equal(hire.status, 200, JSON.stringify(hire.body));
   assert.equal(hire.body.entry.note, 'starts in March');
   assert.equal(hire.body.board.counts.hired, 1);
   const back = await boss.req('PUT', `/api/dumpty/roles/${role.id}/pipeline/${seed.candidateId}`, { stage: 'saved' });

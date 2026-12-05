@@ -12,6 +12,7 @@ import { PixelInput } from '../pixel/ui/PixelInput';
 import { PixelPanel } from '../pixel/ui/PixelPanel';
 import { DeleteAccountPanel } from './DeleteAccountPanel';
 import { McpConnectPanel } from './McpConnect';
+import { ModelConnectPanel } from './ModelConnect';
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : 'something went wrong');
 
@@ -151,6 +152,8 @@ export function AccountPage() {
       </PixelPanel>
 
       <ChangePasswordPanel />
+
+      <ModelConnectPanel />
 
       <McpConnectPanel />
 

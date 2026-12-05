@@ -42,7 +42,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="app-footer">
-        <span>Open source (MIT). {demo ? `${demo} ` : ''}Humpty &amp; Dumpty is an independent re-creation inspired by public descriptions of Jack &amp; Jill; not affiliated.</span>
+        <span>Open source (MIT). {demo ? `${demo} ` : ''}Humpty &amp; Dumpty is an independent project inspired by public descriptions of Jack &amp; Jill; not affiliated.</span>
       </footer>
     </>
   );

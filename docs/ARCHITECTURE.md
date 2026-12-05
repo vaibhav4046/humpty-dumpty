@@ -1,6 +1,6 @@
 # Humpty & Dumpty: architecture
 
-An open-source re-creation of the *public behaviour* of a two-sided AI recruiting marketplace (candidate agent, hiring agent, consent-based intros), skinned as **Humpty & Dumpty in Pixel World**. It is independent and not affiliated with Jack & Jill. No proprietary code or assets are copied.
+An open-source, two-sided AI recruiting network (candidate agent, hiring agent, consent-based intros), skinned as **Humpty & Dumpty in Pixel World**. It is an independent project inspired by public descriptions of Jack & Jill, and is not affiliated with them.
 
 | Role | Here | What it does |
 |---|---|---|

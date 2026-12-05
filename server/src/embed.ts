@@ -66,12 +66,29 @@ function startLocal(): Promise<void> {
 }
 
 const keyOf = (model: string, text: string): string => createHash('sha1').update(model).update('\0').update(text).digest('hex');
+// Parsed vectors in memory in front of SQLite (one map per database), so ranking 5,000 jobs is not 5,000 row reads + JSON.parse.
+// ponytail: FIFO-bounded at MEMO_MAX vectors (~3 KB each for MiniLM, so ~30 MB at the cap); raise it if the corpus outgrows it.
+const MEMO_MAX = 10_000;
+const memos = new WeakMap<Db, Map<string, number[]>>();
+function remember(db: Db, key: string, vec: number[]): void {
+  let m = memos.get(db);
+  if (!m) memos.set(db, (m = new Map()));
+  if (m.size >= MEMO_MAX) m.delete(m.keys().next().value as string);
+  m.set(key, vec);
+}
 const cacheGet = (db: Db, key: string): number[] | null => {
+  const mem = memos.get(db)?.get(key);
+  if (mem) return mem;
   const hit = db.get<{ vec: string }>('SELECT vec FROM embeddings WHERE key = ?', key);
-  return hit ? (JSON.parse(hit.vec) as number[]) : null;
+  if (!hit) return null;
+  const vec = JSON.parse(hit.vec) as number[];
+  remember(db, key, vec);
+  return vec;
 };
-const cachePut = (db: Db, key: string, model: string, vec: number[]): void =>
-  void db.run('INSERT OR REPLACE INTO embeddings (key, model, vec) VALUES (?, ?, ?)', key, model, JSON.stringify(vec));
+const cachePut = (db: Db, key: string, model: string, vec: number[]): void => {
+  db.run('INSERT OR REPLACE INTO embeddings (key, model, vec) VALUES (?, ?, ?)', key, model, JSON.stringify(vec));
+  remember(db, key, vec);
+};
 
 async function viaOllama(db: Db, text: string): Promise<number[] | null> {
   const key = keyOf(config.embedModel, text);
@@ -144,6 +161,48 @@ export async function embed(db: Db, text: string): Promise<number[] | null> {
   return null;
 }
 
+// Background fill for embedCached: one text at a time, so a 5,000-job corpus is embedded once, off the request path.
+const PENDING_MAX = 20_000;
+const pending = new Map<string, Db>();
+let draining = false;
+
+async function drain(): Promise<void> {
+  try {
+    for (const [text, db] of pending) {
+      pending.delete(text);
+      const vec = await embed(db, text).catch(() => null); // e.g. the database was closed meanwhile: skip, never crash
+      if (!vec && embedAvailable() === false) { pending.clear(); break; } // nothing can embed: stop, TF-IDF it is
+      await new Promise((r) => setImmediate(r)); // let requests in between
+    }
+  } finally {
+    draining = false;
+  }
+}
+
+/**
+ * For ranking many documents in one request: the cached vector if there is one, else null (the caller uses TF-IDF for that
+ * document) and the text is queued to be embedded in the background. Never runs a model inline, so a cold corpus of thousands
+ * of jobs answers in TF-IDF time instead of minutes, and later requests pick the vectors up as they land.
+ */
+export async function embedCached(db: Db, text: string): Promise<number[] | null> {
+  const mode = config.embedProvider;
+  if (mode === 'off') return null;
+  const trimmed = text.slice(0, 2000);
+  // same preference order as embed(): Ollama's vectors while Ollama is not known dead, then the local model's
+  if ((mode === 'ollama' || mode === 'auto') && embedOk !== false) {
+    const v = cacheGet(db, keyOf(config.embedModel, trimmed));
+    if (v) return v;
+  }
+  if ((mode === 'local' || mode === 'auto') && local.state !== 'failed') {
+    const v = cacheGet(db, keyOf(`local:${config.embedLocalModel}`, trimmed));
+    if (v) return v;
+  }
+  if (embedAvailable() === false) return null;
+  if (pending.size < PENDING_MAX) pending.set(trimmed, db);
+  if (!draining) { draining = true; setImmediate(() => void drain()); }
+  return null;
+}
+
 export function resetEmbedProbe(): void {
   embedOk = null;
   if (local.state === 'failed') local = { state: 'idle', reason: '' };
@@ -174,6 +233,7 @@ export function resetEmbedForTests(): void {
   embedOk = null;
   local = { state: 'idle', reason: '' };
   logOnce.clear();
+  pending.clear();
   embedHooks.loader = null;
   embedHooks.waitMs = 1500;
 }

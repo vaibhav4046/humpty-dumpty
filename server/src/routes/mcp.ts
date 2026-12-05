@@ -7,24 +7,26 @@ import type { Db } from '../db.ts';
 import { sessionKey } from '../db.ts';
 import { buildMcpServer } from '../mcp/server.ts';
 import type { Call } from '../mcp/tools.ts';
-import { resolveAccessToken } from '../tokens.ts';
+import { FAILED_TOKEN_AUTH_PER_MINUTE, TOKEN_CALLS_PER_MINUTE, resolveAccessToken, tokenScope } from '../tokens.ts';
 import { uid } from '../text.ts';
 import { tokenRoutes } from './tokens.ts';
 
-/** Calls one token may make per minute. An agent loop is fast but a person-sized task needs a few dozen. */
-export const MCP_CALLS_PER_MINUTE = 120;
-const FAILED_AUTH_PER_MINUTE = 30;
+/** Calls one token may make per minute (one budget with bearer REST calls, see auth.requireUser). */
+export const MCP_CALLS_PER_MINUTE = TOKEN_CALLS_PER_MINUTE;
 /** The only API paths a tool may reach. Tools live in mcp/tools.ts; this is the belt to their braces. */
-const REACHABLE = /^\/api\/(humpty|dumpty)\//;
+const REACHABLE = /^\/api\/((humpty|dumpty)\/|settings$)/;
+/** A read-only token's tools may still POST here: these routes only read and draft (liveness, fit, tailor). */
+const READ_ONLY_POSTS = /^\/api\/humpty\/tools\//;
 
 /**
  * Lets tools call the app's own routes as the token's owner. A short-lived session row (never sent to the client, deleted when the
  * request ends, expires on its own after two minutes if the process dies) makes the real cookie auth and role checks apply unchanged.
  */
-function loopback(db: Db, app: Hono<AuthEnv>, userId: string): { call: Call; end: () => void } {
+function loopback(db: Db, app: Hono<AuthEnv>, userId: string, readOnly: boolean): { call: Call; end: () => void } {
   let token: string | null = null;
   const call: Call = async (method, path, body) => {
-    if (!REACHABLE.test(path)) throw new Error(`blocked path ${path}`);
+    if (!REACHABLE.test(path.split('?')[0])) throw new Error(`blocked path ${path}`);
+    if (readOnly && method !== 'GET' && !READ_ONLY_POSTS.test(path)) throw new Error('this access token is read-only');
     if (!token) {
       token = uid('mcp') + uid();
       db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)', sessionKey(token), userId, Date.now() + 120_000);
@@ -56,13 +58,14 @@ export function mcpRoutes(db: Db, app: Hono<AuthEnv>): Hono<AuthEnv> {
     const raw = /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
     const found = raw ? resolveAccessToken(db, raw) : null;
     if (!found) {
-      if (!rateLimit(`mcp:fail:${clientIp(c)}`, FAILED_AUTH_PER_MINUTE, 60_000)) return c.json({ error: 'too many failed attempts, wait a minute' }, 429);
+      if (!rateLimit(`mcp:fail:${clientIp(c)}`, FAILED_TOKEN_AUTH_PER_MINUTE, 60_000)) return c.json({ error: 'too many failed attempts, wait a minute' }, 429);
       return c.json({ error: 'missing, invalid, expired or revoked access token' }, 401, { 'www-authenticate': 'Bearer realm="humpty-dumpty"' });
     }
     if (!rateLimit(`mcp:${found.record.id}`, MCP_CALLS_PER_MINUTE, 60_000)) return c.json({ error: 'rate limit reached for this token, wait a minute' }, 429, { 'retry-after': '60' });
 
-    const gate = loopback(db, app, found.user.id);
-    const server = buildMcpServer(found.user.role, gate.call);
+    const readOnly = tokenScope(found.record) === 'read';
+    const gate = loopback(db, app, found.user.id, readOnly);
+    const server = buildMcpServer(found.user.role, gate.call, readOnly);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);

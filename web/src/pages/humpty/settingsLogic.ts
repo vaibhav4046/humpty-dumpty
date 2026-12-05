@@ -6,7 +6,8 @@ export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Only the keys that differ, in the shape PATCH /api/settings expects. Empty object = nothing to save. */
 export function diffSettings(base: UserSettings, next: UserSettings): SettingsPatch {
   const out: SettingsPatch = {};
-  if (base.autopilot.enabled !== next.autopilot.enabled) out.autopilot = { enabled: next.autopilot.enabled };
+  const ap = (Object.keys(next.autopilot) as Array<keyof UserSettings['autopilot']>).filter((k) => base.autopilot[k] !== next.autopilot[k]);
+  if (ap.length) out.autopilot = Object.fromEntries(ap.map((k) => [k, next.autopilot[k]]));
   const n: NonNullable<SettingsPatch['notifications']> = {};
   if (base.notifications.digest !== next.notifications.digest) n.digest = next.notifications.digest;
   if (base.notifications.minFit !== next.notifications.minFit) n.minFit = next.notifications.minFit;

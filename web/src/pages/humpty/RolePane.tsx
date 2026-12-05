@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import { candidateApi } from '../../api.candidate';
-import type { FeedItemX, Liveness } from '../../api.candidate';
+import type { FeedItemX, Liveness, OutreachX } from '../../api.candidate';
 import { DemoBadge } from '../../components/chrome/DemoBadge';
 import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelTag } from '../../pixel/ui/PixelTag';
@@ -19,6 +19,32 @@ function LivenessLine({ live }: { live: Liveness | null | 'error' }) {
   if (live.mayBeClosed) return <PixelTag tone="warn">May be closed: the source no longer lists it</PixelTag>;
   if (live.state === 'open') return <span>Still open when checked just now</span>;
   return <span className="muted">Could not confirm if it is still open (this source has no check)</span>;
+}
+
+/** Board roles have no employer on this server to introduce you to: a note you can send the hiring team yourself. */
+function Outreach({ jobId }: { jobId: string }) {
+  const [d, setD] = useState<OutreachX | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { setD(null); setErr(''); }, [jobId]);
+  const run = () => { setBusy(true); setErr(''); candidateApi.outreach(jobId).then(setD).catch((e: Error) => setErr(e.message)).finally(() => setBusy(false)); };
+  const link = d ? safeHttpUrl(d.applyUrl) : null;
+  return (
+    <section className="stack" aria-label="Reach the hiring team" data-testid="outreach">
+      <h4 className="xp__h">Reach the hiring team yourself</h4>
+      <p className="small muted" style={{ margin: 0 }}>This employer is not on Humpty, so there is no introduction to request. Humpty can draft a short note from your own profile; you send it.</p>
+      <div className="row"><PixelButton size="sm" variant="secondary" loading={busy} onClick={run}>Draft an outreach note</PixelButton></div>
+      {err && <p className="err" role="alert">{err}</p>}
+      {d && (
+        <div className="stack">
+          <pre className="xp__desc" aria-label="Outreach note">{d.text}</pre>
+          {link && <p className="small">Apply link: <a href={link} target="_blank" rel="noopener noreferrer">{link}</a></p>}
+          <p className="small">{d.lookupHint}</p>
+          <p className="small muted" style={{ margin: 0 }}>{d.notice}</p>
+        </div>
+      )}
+    </section>
+  );
 }
 
 interface Props {
@@ -103,6 +129,7 @@ export function RolePane({ id, tracked, onClose, onPass, onToggleTrack, onOpen }
       {direct && apply !== 'done' && <p className="small muted">Applying shares your Humpty profile summary and your email with {j.company}. Nothing is sent until you press the button.</p>}
       {applyError && <p className="err" role="alert">{applyError}</p>}
       {!isDemo && <ApplyTools jobId={j.id} />}
+      {!isDemo && !direct && <Outreach jobId={j.id} />}
       <div className="chips">{j.skills.map((s) => <PixelTag key={s} tone="info">{s}</PixelTag>)}</div>
       <div className="xp__desc">{j.description}</div>
       {similar.length > 0 && (

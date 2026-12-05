@@ -33,6 +33,8 @@ export const config = {
   llmModelsPath: process.env.HD_LLM_MODELS_PATH as string | undefined,
   /** HD_LLM_ACK_PRIVACY=1: the operator has read the hosted provider's data terms (required for the gemini preset). */
   llmAckPrivacy: env('HD_LLM_ACK_PRIVACY', '') === '1',
+  /** HD_ALLOW_PRIVATE_LLM=on lets a user's own model base URL point at a private or loopback address (a LAN Ollama). Off by default: SSRF. */
+  allowPrivateLlm: env('HD_ALLOW_PRIVATE_LLM', 'off') === 'on',
   /** Where `auto` mode looks for a local Ollama. */
   ollamaUrl: env('HD_OLLAMA_URL', 'http://localhost:11434'),
   embedModel: env('HD_EMBED_MODEL', 'all-minilm'),

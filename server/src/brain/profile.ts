@@ -205,14 +205,22 @@ export function mergeProfile(cur: CandidateProfile, patch: ProfilePatch, skipped
   if (patch.salaryMin != null || patch.salaryMax != null) next.salaryDeclined = false;
   if (patch.openness) next.openness = patch.openness;
   if (patch.seniority) next.seniority = patch.seniority as Seniority;
-  if (patch.experience?.length) next.experience = patch.experience;
+  if (patch.experience?.length) {
+    // a re-import without approved lines keeps the lines already approved for the same role
+    const old = cur.experience ?? [];
+    next.experience = patch.experience.map((r) => {
+      if (r.bullets?.length) return r;
+      const prev = old.find((o) => o.title === r.title && o.company === r.company)?.bullets;
+      return prev?.length ? { ...r, bullets: prev } : r;
+    });
+  }
   if (patch.education?.length) next.education = [...new Set([...(cur.education ?? []), ...patch.education])].slice(0, 8);
   if (patch.leadsPeople) next.leadsPeople = Math.max(cur.leadsPeople ?? 0, patch.leadsPeople);
   if (patch.mentorsPeople) next.mentorsPeople = Math.max(cur.mentorsPeople ?? 0, patch.mentorsPeople);
   if (patch.leadershipEvidence?.length) next.leadershipEvidence = [...new Set([...(cur.leadershipEvidence ?? []), ...patch.leadershipEvidence])].slice(0, 6);
   next.opennessKnown = patch.opennessKnown === true || cur.opennessKnown === true;
   next.headline = next.currentTitle ? `${next.currentTitle}${next.currentCompany ? ` at ${next.currentCompany}` : ''}` : next.headline;
-  next.summary = summarize(next);
+  if (!next.summaryByUser) next.summary = summarize(next);
   next.completeness = completeness(next, skipped);
   return next;
 }
@@ -250,7 +258,8 @@ export function applyTurn(cur: CandidateProfile, patch: ProfilePatch, ops: TurnO
 
 export function summarize(p: CandidateProfile): string {
   const bits: string[] = [];
-  if (p.currentTitle) bits.push(`${p.yearsExperience ? `${p.yearsExperience} years as a` : 'Working as a'} ${p.currentTitle.toLowerCase()}`);
+  // total years and the current title are separate facts: never "N years as a <current title>"
+  if (p.currentTitle) bits.push(`${p.yearsExperience ? `${p.yearsExperience} years' experience; currently` : 'Working as a'} ${p.currentTitle.toLowerCase()}`);
   if (p.skills.length) bits.push(`strongest in ${p.skills.slice(0, 4).join(', ')}`);
   if (p.goals.length) {
     const g = p.goals[0].replace(/^to\s+/i, '');

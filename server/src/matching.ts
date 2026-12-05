@@ -8,7 +8,7 @@ import type { LearnedAdjust } from './learn.ts';
 import { acceptedText, modeWord, placeFit } from './placement.ts';
 import type { Want } from './placement.ts';
 import { TITLE_LEVEL_RE, extractSkills } from './skills.ts';
-import { TfIdf, clamp01, cosineDense, cosineSparse, hash32, joinList, tokenize } from './text.ts';
+import { TfIdf, clamp01, cosineDense, cosineSparse, hash32, joinList, termCounts, tokenize } from './text.ts';
 
 export type Embedder = (text: string) => Promise<number[] | null>;
 
@@ -97,7 +97,10 @@ export function dealbreakerHit(dealbreakers: string[], text: string): string | n
 }
 
 export interface JobMatchOptions {
+  /** embeds the profile text (and each job's, unless embedDoc is given) */
   embed?: Embedder;
+  /** embeds each job's text; pass a cache-only embedder (embedCached) so ranking thousands of jobs never runs a model inline */
+  embedDoc?: Embedder;
   /** jobId -> +1 (liked) / -1 (disliked) votes by this user */
   votes?: Map<string, number>;
   /** this person's own learned adjustment; weight 0 (or absent) leaves every score untouched */
@@ -107,7 +110,11 @@ export interface JobMatchOptions {
 }
 
 export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: JobMatchOptions = {}): Promise<JobMatch[]> {
-  const tf = new TfIdf(jobs.map(jobText));
+  // each job's text and term counts once (cached across requests), not three tokenizations per job per request
+  const jobTexts = jobs.map(jobText);
+  const jobCounts = jobTexts.map(termCounts);
+  const tf = new TfIdf(jobCounts);
+  const embedDoc = opts.embedDoc ?? opts.embed;
   const pText = profileText(profile);
   const pVec = tf.vector(pText);
   const pEmb = opts.embed ? await opts.embed(pText) : null;
@@ -117,7 +124,8 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
   const myTitle = profile.currentTitle || profile.headline;
   const out: JobMatch[] = [];
 
-  for (const job of jobs) {
+  for (let i = 0; i < jobs.length; i++) {
+    const job = jobs[i];
     const must = job.skills.slice(0, 3);
     const nice = job.skills.slice(3);
     const hitMust = must.filter((s) => mySkills.has(s.toLowerCase()));
@@ -125,10 +133,10 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
     const totalW = must.length * 2 + nice.length || 1;
     const skills = (hitMust.length * 2 + hitNice.length) / totalW;
 
-    const jt = jobText(job);
-    let semantic = scaleSem(cosineSparse(pVec, tf.vector(jt)), false);
-    if (pEmb && opts.embed) {
-      const jEmb = await opts.embed(jt);
+    const jt = jobTexts[i];
+    let semantic = scaleSem(tf.cosineTo(pVec, jobCounts[i]), false);
+    if (pEmb && embedDoc) {
+      const jEmb = await embedDoc(jt);
       if (jEmb) semantic = 0.5 * semantic + 0.5 * scaleSem(cosineDense(pEmb, jEmb), true);
     }
 
@@ -140,7 +148,7 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
       { min: profile.salaryMin, max: profile.salaryMax, currency: profile.currency },
       { min: job.salaryMin, max: job.salaryMax, currency: job.currency },
     );
-    const jobTokens = new Set(tokenize(jt));
+    const jobTokens = jobCounts[i];
     let goalHits = 0;
     for (const t of goalTokens) if (jobTokens.has(t)) goalHits++;
     const goals = goalTokens.size ? clamp01(goalHits / Math.min(goalTokens.size, 4)) : 0.5;
@@ -211,7 +219,10 @@ export interface CandidateRecord {
 }
 
 export interface CandidateMatchOptions {
+  /** embeds the criteria (and each candidate's text, unless embedDoc is given) */
   embed?: Embedder;
+  /** embeds each candidate's text; a cache-only embedder (embedCached) keeps a large shortlist off the model */
+  embedDoc?: Embedder;
   feedback?: FeedbackSignal[];
   /** hide names and employer names, except for people in `reveal` (they said yes) */
   blind?: boolean;
@@ -331,7 +342,8 @@ export async function matchCandidates(brief: HiringBrief, cands: CandidateRecord
     if (opts.exclude?.has(c.name.toLowerCase())) continue;
     const text = texts[idx];
     const pVec = tf.vector(text);
-    const pEmb = opts.embed ? await opts.embed(text) : null;
+    const embedDoc = opts.embedDoc ?? opts.embed;
+    const pEmb = embedDoc ? await embedDoc(text) : null;
     const scores = criteria.map((cr) => criterionScore(cr, p, text, tf, pVec, pEmb, critEmb.get(cr.id) ?? null));
     const wSum = criteria.reduce((a, b) => a + b.weight, 0) || 1;
     let base = scores.reduce((a, s, i) => a + s.score * criteria[i].weight, 0) / wSum;
@@ -349,7 +361,7 @@ export async function matchCandidates(brief: HiringBrief, cands: CandidateRecord
     const payFit = salaryScore({ min: p.salaryMin, max: p.salaryMax, currency: p.currency }, { min: brief.salaryMin, max: brief.salaryMax, currency: brief.currency });
 
     let score = 100 * (0.62 * base + 0.16 * sen + 0.1 * place.score + 0.12 * payFit);
-    const tokens = new Set(tokenize(text));
+    const tokens = termCounts(text);
     for (const sig of sigTokens) if (sig.length && sig.filter((t) => tokens.has(t)).length / sig.length >= 0.6) score += 2;
     for (const anti of antiTokens) if (anti.length && anti.filter((t) => tokens.has(t)).length / anti.length >= 0.6) score -= 6;
     score += adjust(p);

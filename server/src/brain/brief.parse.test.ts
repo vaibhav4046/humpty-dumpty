@@ -106,7 +106,7 @@ test('audit P14: after the side forms complete the brief, the chat shows an upda
   assert.equal(repo.recentMessages(db, boss.id, 'dumpty', role.id, 50).length, before.length);
 
   const cur = repo.getRole(db, role.id)!.brief;
-  const done = mergeBrief({ ...cur, roleSummary: 'Own the checkout front end end to end.', salaryMin: 70000, salaryMax: 85000, signals: ['has built a design system'], pitch: 'Own the front end of a checkout used by two million shoppers, with real autonomy.', remote: 'hybrid' }, {});
+  const done = mergeBrief({ ...cur, roleSummary: 'Own the checkout front end end to end.', salaryMin: 70000, salaryMax: 85000, signals: ['has built a design system'], pitch: 'Own the front end of a checkout used by two million shoppers, with real autonomy.', pitchDrafted: false, remote: 'hybrid', team: 'Checkout', reportsTo: 'the CTO', whyOpen: 'new product', interviewSteps: ['call', 'pairing'], niceToHaves: ['none'] }, {});
   assert.equal(done.completeness, 1, `completeness ${done.completeness}`);
   repo.saveBrief(db, role.id, done);
 

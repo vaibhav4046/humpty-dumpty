@@ -1,7 +1,7 @@
 // Copy-paste setup for connecting an AI tool to this server over MCP. Pure, so it is unit-tested; the panel is McpConnect.tsx.
 // Claude Code and Cursor speak HTTP to /api/mcp directly; Claude Desktop launches a local command (server/src/mcp-stdio.ts).
 
-export interface TokenView { id: string; name: string; hint: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null }
+export interface TokenView { id: string; name: string; hint: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null; scope?: 'read' | 'write' }
 
 export const TOKEN_PLACEHOLDER = 'YOUR_TOKEN';
 export const SERVER_NAME = 'humpty-dumpty';

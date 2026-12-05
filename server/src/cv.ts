@@ -63,12 +63,16 @@ export function yearsFromSpans(list: Array<Pick<Span, 'start' | 'end'>>): number
 }
 
 const hasRange = (s: string): boolean => new RegExp(RANGE.source, 'i').test(s);
-const clean = (s: string): string => s.replace(RANGE, ' ').replace(/[|•·]/g, ' ').replace(/\s+/g, ' ').trim();
-const looksLikeCompany = (s: string): boolean => /^[A-Z0-9][A-Za-z0-9&.'’-]*(?:\s+[A-Z0-9&][A-Za-z0-9&.'’-]*){0,3}$/.test(s) && s.length >= 2 && s.length <= 40;
+// "(2021 - present)", the tailored CV's shape, leaves "( )" once the range is cut: drop it or the real company is lost
+const clean = (s: string): string => s.replace(RANGE, ' ').replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/[|•·]/g, ' ').replace(/\s+/g, ' ').trim();
+/** A section heading ("HIGHLIGHTS", "Experience:", "## Skills"): never a title, a company or a role. SECTION_RE is defined below. */
+const isHeading = (s: string): boolean => SECTION_RE.test(s.trim());
+const looksLikeCompany = (s: string): boolean => !isHeading(s) && /^[A-Z0-9][A-Za-z0-9&.'’-]*(?:\s+[A-Z0-9&][A-Za-z0-9&.'’-]*){0,3}$/.test(s) && s.length >= 2 && s.length <= 40;
 
 /** Split "Senior Engineer at Acme", "Senior Engineer, Acme", "Acme - Senior Engineer" into title and company. */
 function titleAndCompany(line: string): { title: string | null; company: string | null } {
   const text = clean(line);
+  if (isHeading(text)) return { title: null, company: null };
   const title = titleFromText(text);
   if (!title) return { title: null, company: null };
   const rest = text.replace(new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ').replace(/^[\s,–—@|:-]+|[\s,–—@|:-]+$/g, '').replace(/^(?:at|@|for|with)\s+/i, '').trim();
@@ -77,7 +81,7 @@ function titleAndCompany(line: string): { title: string | null; company: string 
 
 // ---- sections: education is kept apart from work so study years never count as experience ----
 
-const SECTION_RE = /^(?:#+\s*)?(experience|work experience|employment|work history|professional experience|education|qualifications|skills|technical skills|key skills|projects|summary|profile|about|languages|interests|certifications?|awards|publications|references|volunteering)\b\W*$/i;
+const SECTION_RE = /^(?:#+\s*)?(experience|work experience|employment|work history|professional experience|education|qualifications|skills|technical skills|key skills|projects|summary|professional summary|career summary|profile|personal profile|personal statement|about|about me|objective|highlights|key achievements|achievements|languages|interests|certifications?|courses|training|awards|publications|references|volunteering)\b\W*$/i;
 const DEGREE_RE = /\b(?:b\.?sc|m\.?sc|b\.?a\b|m\.?a\b|b\.?eng|m\.?eng|mba|ph\.?d|bachelor|master'?s|diploma|degree|a[- ]levels?|gcses?|university|college)\b/i;
 const SKILLS_LINE_RE = /^(?:key |core |technical |tech )?(?:skills|technologies|tech stack|tools|stack)\s*[:–-]\s*(.+)$/i;
 
@@ -126,7 +130,21 @@ function literalSkills(lines: string[]): { kept: string[]; skipped: string[] } {
   return { kept: kept.slice(0, MAX_LITERAL_SKILLS), skipped: skipped.slice(0, 5) };
 }
 
-interface Role { title: string; company: string; period: string }
+interface Role { title: string; company: string; period: string; bullets?: string[] }
+
+const MAX_BULLETS = 6;
+const BULLET_RE = /^[-*•·▪◦‣]\s+(\S.*)$/;
+
+/** The achievement lines under one role, word for word: bulleted lines until the next dated line or section heading. */
+function bulletsAfter(lines: string[], from: number): string[] {
+  const out: string[] = [];
+  for (let j = from; j < lines.length && j < from + 15 && out.length < MAX_BULLETS; j++) {
+    if (hasRange(lines[j]) || SECTION_RE.test(lines[j])) break;
+    const t = lines[j].match(BULLET_RE)?.[1].replace(/\s+/g, ' ').trim();
+    if (t && t.length >= 15 && t.length <= 220 && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
 
 function rolesFrom(lines: string[], work: Span[]): Role[] {
   const roles: Role[] = [];
@@ -138,7 +156,10 @@ function rolesFrom(lines: string[], work: Span[]): Role[] {
       if (!hit.title) continue;
       let company = hit.company ?? '';
       if (!company && lines[i + 1] && !hasRange(lines[i + 1])) { const c = clean(lines[i + 1]).replace(/^[\s,–—@|-]+/, ''); if (looksLikeCompany(c)) company = c; }
-      if (!roles.some((r) => r.title === hit.title && r.company === company)) roles.push({ title: hit.title, company, period: sp.text });
+      if (!roles.some((r) => r.title === hit.title && r.company === company)) {
+        const bullets = bulletsAfter(lines, Math.max(i, sp.line) + 1);
+        roles.push({ title: hit.title, company, period: sp.text, ...(bullets.length ? { bullets } : {}) });
+      }
       break;
     }
   }
@@ -174,7 +195,7 @@ export function parseCv(raw: string, now = new Date()): CvResult {
     }
   }
   if (!patch.currentTitle) {
-    for (const l of lines.slice(0, 6)) { const t = titleFromText(clean(l)); if (t) { patch.currentTitle = t; break; } }
+    for (const l of lines.slice(0, 6)) { const t = isHeading(l) ? null : titleFromText(clean(l)); if (t) { patch.currentTitle = t; break; } }
   }
   if (patch.currentTitle) found.push({ field: 'Title', value: patch.currentTitle });
   if (patch.currentCompany) found.push({ field: 'Company', value: patch.currentCompany });
@@ -183,6 +204,8 @@ export function parseCv(raw: string, now = new Date()): CvResult {
   if (roles.length) {
     patch.experience = roles;
     found.push({ field: 'Roles', value: roles.map((r) => `${r.title}${r.company ? ` at ${r.company}` : ''} (${r.period})`).join('; ') });
+    const n = roles.reduce((k, r) => k + (r.bullets?.length ?? 0), 0);
+    if (n) found.push({ field: 'Achievements', value: `${n} line${n > 1 ? 's' : ''} under your roles (pick the ones to keep)` });
   }
   const education = educationEntries(lines, edu);
   if (education.length) { patch.education = education; found.push({ field: 'Education', value: education.join('; ') }); }

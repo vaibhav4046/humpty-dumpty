@@ -4,7 +4,7 @@ Draft for the owner. Nothing here has been filed. Each item is small, drawn from
 
 How to use: copy an item into a GitHub issue, add the labels `good first issue` and the area label, and link [CONTRIBUTING.md](../../CONTRIBUTING.md). Sizes: S is under about two hours for someone who has read CONTRIBUTING, M is a half day.
 
-Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open items (O-xx), [ROADMAP.md](../ROADMAP.md), [EVAL.md](../EVAL.md), [VOICE.md](../VOICE.md) "NOT verified", [COMPLIANCE.md](../COMPLIANCE.md) known gaps, [DEPLOY.md](../DEPLOY.md) section 11 "Not verified", and the README.
+Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open items (section 2; O-05, O-06, O-07 and O-08 are fixed and not listed here), [ROADMAP.md](../ROADMAP.md), [EVAL.md](../EVAL.md), [VOICE.md](../VOICE.md) "NOT verified", [COMPLIANCE.md](../COMPLIANCE.md) known gaps, [DEPLOY.md](../DEPLOY.md) section 11 "Not verified", and the README.
 
 ---
 
@@ -51,62 +51,20 @@ Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open i
 
 ---
 
-## 4. Store a hash of the session token, not the token (SECURITY-FINDINGS O-06) (M)
+## 4. Show the `domainMatch` flag in the employer web UI (SECURITY-FINDINGS O-03) (S)
 
-**Why.** Session tokens are stored raw in the `sessions` table, and so in every backup, including the optional off-host one. Reset and confirmation tokens are already stored hashed. Anyone who reads a backup can use the live sessions in it.
+**Why.** A claim proves control of a domain, not that the company is the real one. The candidate's intro card already shows "domain verified: <domain>" (`web/src/pages/humpty/Intros.tsx`); the employer side still shows a bare "Claimed" tag.
 
-**Files.** `server/src/auth.ts` (`startSession`, the lookup in `userFromRequest`, `endSession`), `server/src/routes/mcp.ts` (the loopback inserts a short-lived row into `sessions`), `server/src/db.ts` (migration note), `server/src/account.test.ts`.
-
-**Notes.** Existing sessions will stop working after the change; that is acceptable, say so in the pull request.
+**Files.** `web/src/pages/dumpty/ClaimPanel.tsx`, `web/src/pages/dumpty/BringRoles.tsx`, plus a component test next to the existing ones.
 
 **Acceptance.**
-- A test signs up, reads `SELECT token FROM sessions`, and asserts that no stored value equals the cookie value sent to the client.
-- Login, logout, change-password (signs out other sessions) and the MCP loopback tests still pass.
-- `docs/SECURITY-FINDINGS.md` O-06 is moved to "Fixed" with the test name.
-
----
-
-## 5. Require a JSON content type on every state-changing request (SECURITY-FINDINGS O-08) (S)
-
-**Why.** `requireJson` in `server/src/auth.ts` lets a `POST`/`PUT`/`PATCH`/`DELETE` through when it has no body and no `content-type`. No harmful route was found that does anything with an empty body, but the CSRF defence for those is `SameSite=Lax` only.
-
-**Files.** `server/src/auth.ts` (`requireJson`), `server/src/routes/mcp.ts` (the loopback sends no `content-type` when it has no body, so it must send one), `web/src/api.ts` and the other `web/src/api*.ts` clients (check every body-less `POST`/`DELETE` sends `content-type: application/json`), `server/src/account.test.ts`.
-
-**Acceptance.**
-- A test sends a body-less `POST` with no `content-type` to a mutation route and gets 415.
-- The same call with `content-type: application/json` and an empty body still works where the route allows it.
-- All existing server and web tests pass, including `server/src/mcp/mcp.test.ts`.
-
----
-
-## 6. Add a Content-Security-Policy in report-only mode (SECURITY-FINDINGS O-05) (M)
-
-**Why.** The server sends no CSP, so nothing contains an injection if one is ever found. Voice needs model files from Hugging Face, WASM and workers, so the policy has to be built from what the app actually loads, and it should start in report-only mode.
-
-**Files.** `server/src/app.ts` (the security-headers middleware near the top), `docs/SECURITY-FINDINGS.md`, `docs/VOICE.md` ("Where files come from"), a new test in `server/src/security.api.test.ts`.
-
-**Acceptance.**
-- Every response carries `Content-Security-Policy-Report-Only` with `default-src 'self'`, `worker-src 'self' blob:`, the `connect-src` hosts voice needs (check `docs/VOICE.md`), `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`.
-- The PR description lists, from a real browser session of the built app (no microphone needed), which violations were reported and how each was resolved or accepted.
-- A test asserts the header exists on `/` and `/api/health`.
-- O-05 is updated in `docs/SECURITY-FINDINGS.md` to say report-only is on and enforcement is still open.
-
----
-
-## 7. Say "domain verified: acme.com", not just "Claimed" (SECURITY-FINDINGS O-03) (S)
-
-**Why.** A claim proves control of a domain, not that the company is the real one. Someone who owns a lookalike domain can claim it and get a "Claimed" badge on roles that name the company.
-
-**Files.** `web/src/pages/dumpty/ClaimPanel.tsx`, `web/src/pages/dumpty/BringRoles.tsx` (several "Claimed" tags), `web/src/pages/public/PublicPages.tsx` if a badge is shown there, and the server routes that return `claimed` (add the verified domain to the response if it is missing). Add a component test next to the existing ones.
-
-**Acceptance.**
-- Wherever a role or company shows "Claimed", the text becomes "Domain verified: <domain>" (the tag may keep a short "Claimed" label only if the domain is on the same screen).
+- Where a role or company shows "Claimed", the verified domain and the `domainMatch` flag are shown too (a warning when `domainMatch` is false).
 - A test renders the component with a fixture and asserts the domain text appears.
-- The domain is escaped as text (no `dangerouslySetInnerHTML`).
+- The domain is rendered as text (no `dangerouslySetInnerHTML`).
 
 ---
 
-## 8. Put the missing data in `GET /api/me/export` (COMPLIANCE.md known gaps) (S)
+## 5. Put the missing data in `GET /api/me/export` (COMPLIANCE.md known gaps) (S)
 
 **Why.** COMPLIANCE.md says the export does not include `federation_share`, federated intros (`fed_intros`) or audit rows, so a person's "download everything" is incomplete.
 
@@ -119,7 +77,7 @@ Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open i
 
 ---
 
-## 9. Make the "read a profile from one chat message" check reproducible (EVAL.md section 2) (M)
+## 6. Make the "read a profile from one chat message" check reproducible (EVAL.md section 2) (M)
 
 **Why.** `docs/EVAL.md` reports 41 of 45 fields for the rules brain and 44 of 45 for a local model on five messages, but there is no script in the repository that produces those numbers, and the table was not re-run after the rules brain was changed. A number nobody can re-run is weak evidence.
 
@@ -133,21 +91,21 @@ Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open i
 
 ---
 
-## 10. Format dates and money in the user's locale, in one place (i18n groundwork) (M)
+## 7. Format dates and money in the user's locale, in one place (i18n groundwork) (M)
 
 **Why.** There is no localisation. Dates and money are formatted with hard-coded locales (`'en-GB'`, `'en'`) in several places, so a user in another country sees UK dates and unlocalised currency. Translating the text is a larger job; this is the small first step.
 
-**Files.** `web/src/pages/dumpty/BriefView.tsx`, `web/src/pages/humpty/tabs.tsx`, `web/src/pages/humpty/exploreFilters.ts`, `web/src/pages/humpty/Home.tsx`, `web/src/pages/humpty/profileLogic.ts`, `web/src/pages/public/PublicPages.tsx`; new `web/src/format.ts` and `web/src/format.test.ts`.
+**Files.** `web/src/pages/humpty/exploreFilters.ts`, `web/src/pages/humpty/Home.tsx`, `web/src/pages/humpty/profileLogic.ts`, `web/src/pages/public/PublicPages.tsx`; new `web/src/format.ts` and `web/src/format.test.ts`.
 
 **Acceptance.**
 - `web/src/format.ts` exports `formatMoney(amount, currency)` and `formatDate(iso, options)` built on `Intl`, using the browser's locale by default.
-- The six files use it, and `grep -rn "'en-GB'\|toLocaleDateString('en" web/src --include=*.ts --include=*.tsx` finds no non-test hit.
+- The four files use it, and `grep -rn "'en-GB'\|toLocaleDateString('en" web/src --include=*.ts --include=*.tsx` finds no non-test hit.
 - Tests pass explicit locales (`de-DE`, `en-GB`, `en-US`) and check the output, including a currency with zero decimals.
 - Existing tests that asserted `en-GB` output are updated, not deleted.
 
 ---
 
-## 11. A real keyboard and screen-reader pass on the voice controls, written down (VOICE.md "NOT verified") (S)
+## 8. A real keyboard and screen-reader pass on the voice controls, written down (VOICE.md "NOT verified") (S)
 
 **Why.** VOICE.md lists, as not verified: push-to-talk by hand with a keyboard, and any screen reader. The ARIA roles are in the code and unit tested with jsdom, but nobody has listened to it.
 
@@ -157,19 +115,3 @@ Where the gaps came from: [SECURITY-FINDINGS.md](../SECURITY-FINDINGS.md) open i
 - Run the built app (`npm start`) and walk the Humpty chat with a keyboard only and with one screen reader (NVDA on Windows, VoiceOver on macOS, or Orca). Do not use the microphone if you do not want to: the controls, notices and chat log can be checked without it.
 - VOICE.md gets a table: step, expected, what happened, tool and version. Anything that failed is listed as a new issue.
 - Items confirmed are moved out of "NOT verified" with the date and tool. Items not checked stay there.
-
----
-
-## 12. Raise the scrypt cost and re-hash on login (SECURITY-FINDINGS O-07) (M)
-
-**Why.** Passwords use `scryptSync(password, salt, 64)` with Node's defaults (N=16384), which works but is below current guidance for new systems.
-
-**Files.** `server/src/auth.ts` (`hashPassword`, the verify function), `server/src/db.ts` if the stored format needs a version, `server/src/account.test.ts`.
-
-**Notes.** Existing hashes must keep working. Store the parameters with the hash (for example a prefix such as `scrypt$N$r$p$salt$hash`) and treat a hash without the prefix as the old default. Pick the cost from measured login time on a small machine and say what you measured.
-
-**Acceptance.**
-- New passwords are stored with the higher cost and the parameters recorded.
-- A test creates a user with an old-format hash, logs in, and asserts the stored hash is now the new format and the password still works.
-- A wrong password still fails, and `timingSafeEqual` is still used for the comparison.
-- The measured login time before and after is in the PR description.

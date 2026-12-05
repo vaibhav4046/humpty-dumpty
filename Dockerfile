@@ -21,6 +21,7 @@ COPY web/package.json web/
 RUN npm ci --omit=dev -w server
 COPY server server
 COPY shared shared
+COPY docs/openapi.json docs/openapi.json
 COPY --from=build /app/web/dist web/dist
 RUN mkdir /data && chown node:node /data
 VOLUME /data

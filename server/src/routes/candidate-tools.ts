@@ -9,7 +9,9 @@ import { fitAdvice } from '../fit.ts';
 import { guardedHttp } from '../ingest/http.ts';
 import type { HttpFn } from '../ingest/http.ts';
 import { learnedAdjust } from '../learn.ts';
-import { completeChat, llmReady } from '../llm.ts';
+import { completeChat, llmReadyFor } from '../llm.ts';
+import type { LlmTarget } from '../llm.ts';
+import { llmFor } from '../userllm.ts';
 import { checkPosting } from '../postings.ts';
 import { textToPdf } from '../pdf.ts';
 import * as repo from '../repo.ts';
@@ -19,8 +21,8 @@ import type { DraftFn } from '../tailor.ts';
 import { HttpError, body } from './util.ts';
 
 /** Everything that touches the network or a model, swappable so tests never do. */
-export interface ToolDeps { http: HttpFn; guard: (url: string) => Promise<boolean>; draft: () => DraftFn | null }
-const modelDraft = (): DraftFn | null => (llmReady() ? (p) => completeChat([{ role: 'system', content: p.system }, { role: 'user', content: p.user }], { temperature: 0.2, maxTokens: 450 }) : null);
+export interface ToolDeps { http: HttpFn; guard: (url: string) => Promise<boolean>; draft: (target?: LlmTarget) => DraftFn | null }
+const modelDraft = (target?: LlmTarget): DraftFn | null => (llmReadyFor(target) ? (p) => completeChat([{ role: 'system', content: p.system }, { role: 'user', content: p.user }], { temperature: 0.2, maxTokens: 450, target }) : null);
 export const toolDeps: ToolDeps = { http: guardedHttp, guard: isPublicHttpUrl, draft: modelDraft };
 
 const httpUrl = z.string().min(8).max(600).refine((s) => /^https?:\/\//i.test(s), 'must be an http(s) address');
@@ -67,7 +69,7 @@ export function candidateToolRoutes(db: Db, deps: ToolDeps = toolDeps): Hono<Aut
     const job = jobOr404(b.jobId);
     const { profile } = repo.getOrCreateCandidate(db, u);
     if (!profile.currentTitle && !profile.experience?.length && !profile.skills.length) throw new HttpError(400, 'your profile has no experience or skills yet; add them (or import your CV) first, so there is something true to tailor');
-    return { job, result: await tailor({ profile, name: u.name, job, cvText: b.cvText, draft: deps.draft() }) };
+    return { job, result: await tailor({ profile, name: u.name, job, cvText: b.cvText, draft: deps.draft(llmFor(db, u.id)) }) };
   };
 
   r.post('/tailor', async (c) => {

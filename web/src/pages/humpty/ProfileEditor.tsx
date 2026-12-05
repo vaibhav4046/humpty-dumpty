@@ -7,7 +7,7 @@ import { PixelButton } from '../../pixel/ui/PixelButton';
 import { PixelMeter } from '../../pixel/ui/PixelMeter';
 import { PixelTag } from '../../pixel/ui/PixelTag';
 import '../../styles/candidate.css';
-import { completenessNote, modesText, parseMoney, payLine } from './profileLogic';
+import { completenessNote, modesText, parseMoney, payLine, withBullets } from './profileLogic';
 
 type ListKey = 'skills' | 'goals' | 'dealbreakers';
 type Mode = 'remote' | 'hybrid' | 'onsite';
@@ -130,6 +130,47 @@ function SelectEditor({ initial, options, label, save, done }: { initial: string
   );
 }
 
+function AreaEditor({ initial, label, save, done, rows = 4 }: { initial: string; label: string; save: (v: string) => Promise<void>; done(): void; rows?: number }) {
+  const [v, setV] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="stack" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); setBusy(true); void save(v).then(done).finally(() => setBusy(false)); }}>
+      <textarea className="px-input-inline" aria-label={label} rows={rows} value={v} onChange={(e) => setV(e.target.value)} autoFocus />
+      <div className="row">
+        <PixelButton size="sm" type="submit" loading={busy}>Save</PixelButton>
+        <PixelButton size="sm" variant="ghost" onClick={done}>Cancel</PixelButton>
+      </div>
+    </form>
+  );
+}
+
+/** Roles from your CV with the achievement lines you approved. Edit the lines (one per line) or remove a role. */
+function Roles({ profile, patch }: { profile: CandidateProfile; patch: (p: ProfilePatch) => Promise<boolean> }) {
+  const [open, setOpen] = useState(-1);
+  const roles = profile.experience ?? [];
+  if (!roles.length) return <span className="muted small">No roles yet. Import your CV above to add them.</span>;
+  return (
+    <ul className="list" style={{ gap: 8 }} data-testid="roles">
+      {roles.map((r, i) => (
+        <li key={`${r.title}|${r.company}|${r.period}`} className="stack" style={{ gap: 4 }}>
+          <div className="row"><b className="small">{r.title}{r.company ? ` at ${r.company}` : ''}</b><span className="small muted">{r.period}</span></div>
+          {open === i
+            ? <AreaEditor label={`Achievements for ${r.title}`} initial={(r.bullets ?? []).join('\n')} save={async (v) => { await patch({ experience: withBullets(roles, i, v) }); }} done={() => setOpen(-1)} />
+            : (
+              <>
+                {r.bullets?.length ? <ul className="reasons">{r.bullets.map((b) => <li key={b}>{b}</li>)}</ul> : <span className="small muted">No achievement lines.</span>}
+                <div className="row">
+                  <PixelButton size="sm" variant="secondary" onClick={() => setOpen(i)} aria-label={`Edit achievements for ${r.title}`}>Edit lines</PixelButton>
+                  <PixelButton size="sm" variant="ghost" onClick={() => void patch({ experience: roles.filter((_, k) => k !== i) })} aria-label={`Remove role ${r.title}`}>Remove role</PixelButton>
+                </div>
+              </>
+            )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Every profile field as a row you can edit or remove. Each change is a PATCH; nothing is invented. */
 export function ProfileEditor({ profile, missing, onSaved }: Props) {
   const [editing, setEditing] = useState('');
@@ -156,8 +197,12 @@ export function ProfileEditor({ profile, missing, onSaved }: Props) {
       <div className="hc-rows">
         <Row label="Job title" value={profile.currentTitle} {...row('title')} onRemove={() => void patch({ currentTitle: null })}
           editor={(done) => <TextEditor label="Job title" initial={profile.currentTitle} save={async (v) => { await patch({ currentTitle: v.trim() || null }); }} done={done} />} />
+        <Row label="Summary" value={profile.summary ? <>{profile.summary}{!profile.summaryByUser && <span className="small muted"> (written by Humpty from your answers; not used on your CV until you write your own)</span>}</> : ''} {...row('summary')}
+          onRemove={profile.summaryByUser ? () => void patch({ summary: null }) : undefined}
+          editor={(done) => <AreaEditor label="Summary" rows={3} initial={profile.summaryByUser ? profile.summary : ''} save={async (v) => { await patch({ summary: v.trim() || null }); }} done={done} />} />
         <Row label="Experience" value={years ? <>{years} <PixelTag tone="neutral">{profile.seniority}</PixelTag></> : ''} {...row('years')} onRemove={() => void patch({ yearsExperience: null })}
           editor={(done) => <TextEditor label="Years of experience" type="number" initial={String(profile.yearsExperience || '')} save={async (v) => { await patch({ yearsExperience: v.trim() === '' ? null : Number(v) }); }} done={done} />} />
+        <div className="hc-row hc-row--wide"><div className="hc-row__label">Roles</div><Roles profile={profile} patch={patch} /></div>
         <div className="hc-row hc-row--wide"><div className="hc-row__label">Skills</div><ChipList kind="skills" items={profile.skills} patch={patch} /></div>
         <div className="hc-row hc-row--wide"><div className="hc-row__label">What would make a move worth it</div><ChipList kind="goals" items={profile.goals} patch={patch} /></div>
         <div className="hc-row hc-row--wide"><div className="hc-row__label">Dealbreakers</div><ChipList kind="dealbreakers" items={realList(profile.dealbreakers)} patch={patch} /></div>

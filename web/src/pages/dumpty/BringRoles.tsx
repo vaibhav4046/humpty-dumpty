@@ -24,7 +24,8 @@ function CompanyRoles({ name, claimedHint }: { name: string; claimedHint?: boole
   useEffect(() => { employerApi.rolesOf(name).then((r) => setRoles(r.jobs.filter((j) => j.company.toLowerCase() === name.toLowerCase()))).catch((e: Error) => setErr(e.message)); }, [name]);
   const brief = async (r: PublicJob) => {
     setBusy(r.id); setErr('');
-    try { const c = await api.dumpty.createRole(r.title, r.company); nav(`/dumpty/${c.role.id}`); } catch (e) { setErr((e as Error).message); setBusy(''); }
+    // a claimed board imports the posting into the brief (and ties the role to the verified company); otherwise a blank brief
+    try { const c = r.claimed ? await employerApi.roleFromJob(r.id).catch(() => api.dumpty.createRole(r.title, r.company)) : await api.dumpty.createRole(r.title, r.company); nav(`/dumpty/${c.role.id}`); } catch (e) { setErr((e as Error).message); setBusy(''); }
   };
   if (err && !roles) return <p className="err" role="alert">{err}</p>;
   if (!roles) return <p className="muted small">Loading the roles…</p>;

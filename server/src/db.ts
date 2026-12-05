@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { config, ensureDataDir } from './config.ts';
 import { PHASE5_SCHEMA } from './phase5.schema.ts';
+import { PIPELINE_SCHEMA } from './pipeline.schema.ts';
+import { USER_LLM_SCHEMA } from './userllm.schema.ts';
 
 /**
  * What the sessions table stores for a cookie value: its sha-256 behind an `h:` marker (a raw token is plain hex, so the marker is how the
@@ -92,6 +94,11 @@ export class Db {
     add('users', 'verified_at', 'TEXT');
     add('roles', 'listed', 'INTEGER NOT NULL DEFAULT 0');
     add('roles', 'scheduling_url', "TEXT NOT NULL DEFAULT ''");
+    // candidate tracker timeline (tracker.ts): when they applied, when to follow up, their own note, when we last reminded them
+    add('tracker', 'applied_at', 'TEXT');
+    add('tracker', 'next_action_at', 'TEXT');
+    add('tracker', 'follow_up_note', "TEXT NOT NULL DEFAULT ''");
+    add('tracker', 'nudged_at', 'TEXT');
     // job supply: provenance, liveness, dedupe (see ingest/) and the board / company / claim registries
     add('jobs', 'first_seen_at', 'TEXT');
     add('jobs', 'last_seen_at', 'TEXT');
@@ -133,6 +140,9 @@ CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT N
     add('candidates', 'federation_share', 'INTEGER NOT NULL DEFAULT 0');
     this.raw.exec(PHASE5_SCHEMA);
     add('companies', 'domain_match', 'INTEGER NOT NULL DEFAULT 0');
+    this.raw.exec(USER_LLM_SCHEMA); // bring-your-own model (userllm.ts)
+    add('roles', 'company_id', 'TEXT'); // the verified company (companies.id) the role is hiring for; null = unverified free-text name
+    this.raw.exec(PIPELINE_SCHEMA); // pipeline events + webhook delivery log (pipeline.schema.ts)
     migrateSessions(this);
   }
 

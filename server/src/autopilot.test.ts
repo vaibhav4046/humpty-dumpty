@@ -39,7 +39,7 @@ function setup(opts: { email?: string; patch?: UserSettingsPatch; completeness?:
 
 function clock(start = T0): { deps: AutopilotDeps; set: (t: number) => void; advance: (ms: number) => void } {
   let t = start;
-  const deps: AutopilotDeps = { now: () => t, match: (_db, p, jobs, votes) => matchJobs(p, jobs, { votes, min: 0, limit: 60 }), emailAvailable: () => false };
+  const deps: AutopilotDeps = { now: () => t, match: (_db, p, jobs, votes) => matchJobs(p, jobs, { votes, min: 0, limit: 60 }), emailAvailable: () => false, posting: async () => 'unknown', draft: () => null };
   return { deps, set: (x) => { t = x; }, advance: (ms) => { t += ms; } };
 }
 
@@ -56,7 +56,7 @@ test('first run is silent; the next run sends ONE grouped in-app notice for seve
   const { db, userId } = setup();
   const c = clock();
   repo.upsertJob(db, job('old1', GOOD));
-  assert.deepEqual(await runAutopilot(db, c.deps), { users: 1, notified: 0, baselined: 1, waiting: 0, incomplete: 0, errors: 0 });
+  assert.deepEqual(await runAutopilot(db, c.deps), { users: 1, notified: 0, baselined: 1, waiting: 0, incomplete: 0, closed: 0, drafted: 0, nudged: 0, errors: 0 });
   assert.equal(mails(db, userId).length, 0, 'switching autopilot on never starts with a flood');
 
   c.advance(HOUR);
@@ -227,7 +227,7 @@ test('autopilot off, incomplete profile, and non-candidates are skipped', async 
   patchUserSettings(off.db, off.userId, { autopilot: { enabled: false } }, { emailAvailable: false });
   assert.equal((await runAutopilot(off.db, clock().deps)).users, 0);
   const thin = setup({ completeness: 0.3 });
-  assert.deepEqual(await runAutopilot(thin.db, clock().deps), { users: 1, notified: 0, baselined: 0, waiting: 0, incomplete: 1, errors: 0 });
+  assert.deepEqual(await runAutopilot(thin.db, clock().deps), { users: 1, notified: 0, baselined: 0, waiting: 0, incomplete: 1, closed: 0, drafted: 0, nudged: 0, errors: 0 });
   const boss = openDb(':memory:');
   const u = createUser(boss, 'boss@mail.test', 'Boss', 'company', 'correct horse');
   patchUserSettings(boss, u.id, { autopilot: { enabled: true } }, { emailAvailable: false });

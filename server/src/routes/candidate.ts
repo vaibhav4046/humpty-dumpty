@@ -4,7 +4,7 @@ import { requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import { REVOKE_NOTE, introCards, pendingIntros, revokeIntro } from '../consent.ts';
 import type { Db } from '../db.ts';
-import { embed } from '../embed.ts';
+import { embed, embedCached } from '../embed.ts';
 import { forgetSignals, learnedAdjust, logSignal } from '../learn.ts';
 import { rememberShown, shownFor, withChanges } from '../matchHistory.ts';
 import { matchJobs } from '../matching.ts';
@@ -24,7 +24,7 @@ export function candidateRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     const { profile } = repo.getOrCreateCandidate(db, u);
     const votes = new Map(db.all<{ job_id: string; vote: number }>('SELECT job_id, vote FROM job_votes WHERE user_id = ?', u.id).map((v) => [v.job_id, v.vote]));
-    const raw = await matchJobs(profile, repo.allJobs(db), { embed: (t) => embed(db, t), votes, learned: learnedAdjust(db, u.id), min: 45, limit: 30 });
+    const raw = await matchJobs(profile, repo.allJobs(db), { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned: learnedAdjust(db, u.id), min: 45, limit: 30 });
     const matches = withChanges(db, u.id, profile, raw.filter((m) => votes.get(m.job.id) !== -1));
     rememberShown(db, u.id, matches);
     const tracked = new Set(db.all<{ job_id: string }>('SELECT job_id FROM tracker WHERE user_id = ?', u.id).map((t) => t.job_id));

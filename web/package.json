@@ -16,7 +16,9 @@
     "@huggingface/transformers": "^4.3.2",
     "@ricky0123/vad-web": "^0.0.31",
     "kokoro-js": "^1.2.1",
+    "mammoth": "^1.13.0",
     "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.0.0"

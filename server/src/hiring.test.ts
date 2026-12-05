@@ -17,8 +17,8 @@ const brief = (o: Partial<HiringBrief> = {}): HiringBrief => ({ ...emptyBrief('B
 
 test('openQuestions lists unanswered fields and honours skips', () => {
   const b = brief();
-  assert.deepEqual(openQuestions(b, []).map((q) => q.key), ['role', 'skills', 'level', 'where', 'comp', 'signals', 'pitch']);
-  assert.deepEqual(openQuestions(b, ['comp', 'pitch']).map((q) => q.key), ['role', 'skills', 'level', 'where', 'signals']);
+  assert.deepEqual(openQuestions(b, []).map((q) => q.key), ['role', 'skills', 'level', 'where', 'comp', 'team', 'whyOpen', 'process', 'signals', 'extras', 'pitch']);
+  assert.deepEqual(openQuestions(b, ['comp', 'pitch']).map((q) => q.key), ['role', 'skills', 'level', 'where', 'team', 'whyOpen', 'process', 'signals', 'extras']);
 });
 
 test('answers validate and fold into the brief without mutating it', () => {

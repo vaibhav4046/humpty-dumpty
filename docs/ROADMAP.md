@@ -9,7 +9,7 @@ Written 2026-12-04. Everything here costs nothing to run. Items marked "to verif
 | career-ops-hq/career-ops | 86,500 | Candidate-only. Runs on your machine inside Claude Code. Scores a job, tailors the CV, never submits for you |
 | ai-job-search-dev/ai-job-search | 74,555 | Candidate-only. Fork, fill in a profile, Claude Code commands for scrape, apply, interview |
 | srbhr/Resume-Matcher | 29,520 | Candidate-only. Self-hosted resume tailoring, SQLite, any model, has an MCP server |
-| Open-source two-sided hiring marketplace | none found | Searches for "open source ats", "job board open source", "recruiting agent" returned nothing above 50 stars |
+| Open-source two-sided hiring marketplace | none found | Searches for "open source ats", "job board open source", "recruiting agent" found none that serves both candidates and employers (as far as I could tell) |
 
 Jack & Jill (closed, about $60M raised, London): Jack talks to candidates by voice, email and WhatsApp; Jill interrogates the employer about the role; when both agree, a direct intro happens. Reported: 25,000+ interviews arranged (company and investor figure). Also reported: a security firm's agents got into its systems in March 2026 and read staff personal data. Recruitment AI is "high-risk" under Annex III of the EU AI Act.
 
@@ -27,7 +27,7 @@ What none of them have: the employer side, consent-based intros, a shared networ
 
 **The only open-source hiring network with an agent on both sides. Free, self-hosted, consent-first.**
 
-Wording stays honest: an independent project inspired by public descriptions of Jack & Jill, not affiliated, no proprietary code or assets used. It is not "reverse engineered" and not "copied", and the README should say neither. Nobody on this project has seen their code.
+Wording stays honest: an independent project inspired by public descriptions of Jack & Jill, not affiliated, no proprietary code or assets used. Nobody on this project has seen their code.
 
 We do not claim to beat them on reach. We claim what they cannot: you can read the code, run it yourself, keep your data, and pay nothing.
 

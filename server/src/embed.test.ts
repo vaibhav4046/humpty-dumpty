@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { config } from './config.ts';
 import { openDb } from './db.ts';
-import { embed, embedAvailable, embedHooks, embedStatus, localResolvable, resetEmbedForTests } from './embed.ts';
+import { embed, embedAvailable, embedCached, embedHooks, embedStatus, localResolvable, resetEmbedForTests } from './embed.ts';
 
 const snapshot = { ...config };
 afterEach(() => { Object.assign(config, snapshot); resetEmbedForTests(); });
@@ -61,13 +61,17 @@ test('local: a failing loader falls back to null (TF-IDF) once, without retrying
 
 test('local: a slow model load never blocks the request; later calls use it', async () => {
   const db = openDb(':memory:');
+  // deterministic (no wall-clock bounds): the load finishes only when the test says so, so returning at all proves no wait
   embedHooks.waitMs = 20;
-  embedHooks.loader = () => new Promise((res) => setTimeout(() => res(async () => [7, 7]), 150));
+  let finishLoad: (fn: (t: string) => Promise<number[]>) => void = () => {};
+  const loaded = new Promise<(t: string) => Promise<number[]>>((res) => { finishLoad = res; });
+  embedHooks.loader = () => loaded;
   config.embedProvider = 'local';
-  const t0 = Date.now();
-  assert.equal(await embed(db, 'x'), null, 'first call answers null while loading');
-  assert.ok(Date.now() - t0 < 120, 'did not wait for the load');
-  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(await embed(db, 'x'), null, 'first call answers null while loading (did not wait for the load)');
+  assert.equal(await embed(db, 'x'), null, 'still loading: null again, no second wait');
+  finishLoad(async () => [7, 7]);
+  await loaded;
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(await embed(db, 'x'), [7, 7]);
 });
 
@@ -118,4 +122,21 @@ test('local: a slow model load stalls only the first caller, not a whole shortli
   for (let i = 0; i < 40; i++) assert.equal(await embed(db, `candidate ${i}`), null);
   const ms = Date.now() - t0;
   assert.ok(ms < 1000, `40 embeds took ${ms} ms; each one waited for the model`);
+});
+
+test('embedCached never runs the model inline: a miss answers null at once and is filled in the background', async () => {
+  const db = openDb(':memory:');
+  const s = stub();
+  embedHooks.loader = s.loader;
+  config.embedProvider = 'local';
+  assert.deepEqual(await embed(db, 'profile text'), [1, 0, 12], 'the profile still embeds inline (loads the model)');
+  const texts = Array.from({ length: 30 }, (_, i) => `job posting ${i}`);
+  for (const t of texts) assert.equal(await embedCached(db, t), null, 'cold job: TF-IDF only, no inline model call');
+  assert.equal(s.calls.length, 1, 'nothing embedded inline beyond the profile');
+  for (let i = 0; i < 100 && s.calls.length < 31; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(s.calls.length, 31, 'the background fill embedded every queued job once');
+  assert.deepEqual(await embedCached(db, 'job posting 3'), [1, 0, 13]);
+  assert.equal(s.calls.length, 31, 'served from the cache');
+  config.embedProvider = 'off';
+  assert.equal(await embedCached(db, 'job posting 3'), null);
 });

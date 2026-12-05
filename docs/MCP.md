@@ -78,6 +78,12 @@ Hints: `read-only` = changes nothing. `writes` = changes your own data. `acts` =
 | `update_profile` | writes | Edit the profile with the same rules as the web editor (`PATCH /api/humpty/profile`): set or clear fields, add or remove list items |
 | `list_tracker` | read-only | Jobs you track with status and notes |
 | `add_to_tracker` | writes | Save a job or change its status or note. Only records what you say; "applied" applies to nothing |
+| `remove_from_tracker` | writes | Stop tracking a job |
+| `fit_advice` | read-only | Honest advice on one job: apply or not, strengths, what is missing, what to stress |
+| `check_posting_open` | read-only | Is a posting still open? Reads its public page or board endpoint (by `jobId` or `url`) |
+| `tailor_cv` | read-only | Draft a CV and cover letter for one job from your profile (or a pasted CV). Stored nowhere, sent nowhere |
+| `run_digest` | writes | Send your own match digest now (to you only) |
+| `get_settings`, `set_autopilot` | read-only, writes | Your settings; switch autopilot on or off (it only re-matches and notifies you) |
 | `list_intros` | read-only | Introduction requests, with pay, fit, the employer's pitch and exactly what would be shared |
 | `answer_intro` | acts, destructive | Accept or decline a pending introduction. Accepting shares your name, email and skills summary and cannot be undone. Needs `userHasConfirmed: true` |
 
@@ -93,19 +99,38 @@ Resources: `humpty://profile`, `humpty://matches`.
 | `update_brief` | writes | Change brief fields (versioned). The candidate-facing pitch is not editable here |
 | `shortlist` | read-only | Candidates ranked for a role. Blind-first by default: no names until a candidate accepts. Never returns contact details |
 | `request_intro` | acts | Ask to be introduced to one candidate. A request only: the candidate must say yes. Needs a confirmed email and `userHasConfirmed: true` |
+| `employer_home` | read-only | Overview of every role: new candidates, saved, hired, intros pending or accepted, open brief questions |
+| `role_questions` | read-only | The questions still open on a brief |
+| `answer_role_question` | writes | Answer (`answer` object, shape per key) or `skip` one brief question |
+| `triage_candidate` | writes | Save a shortlisted candidate to the pipeline or pass (archive). The candidate is not told |
+| `pipeline_board` | read-only | The pipeline grouped by stage with counts (names hidden on blind roles until a yes) |
+| `move_stage` | writes | Move a pipeline candidate to another stage. Intro stages move only through consent; `hired` may fire your own webhooks |
+| `run_digest` | writes | Send yourself the candidate digest for one role now |
+| `get_settings`, `set_autopilot` | read-only, writes | As for candidates |
 
 Resource: `dumpty://roles`.
+
+### Prompts
+
+Clients that support MCP prompts (Claude Code shows them as slash commands) get one ready workflow per account type:
+
+- `daily_job_hunt` (candidate, optional `focus`): profile check, search, `fit_advice` and `check_posting_open` on the best 5, `tailor_cv` for the top 3 still open, `add_to_tracker` as saved, then a summary table. It never applies or marks anything applied.
+- `fill_role` (employer, optional `roleId`): brief and open questions (asks you, never invents), `shortlist`, a summary of the best 5, then asks you which to save, pass or introduce; `request_intro` only after your yes.
+
+### Read-only tokens
+
+A token made with **Access: Read only** lists only the read-only tools above (no profile edits, tracker writes, intros or settings changes) and any write it attempts is refused by the server.
 
 Results carry both `structuredContent` and a text copy (a one-line summary then the JSON), because some clients only show text.
 
 ## Security
 
-- **Every tool goes through the app's own routes.** A tool call is dispatched in-process to the same `/api/humpty/*` or `/api/dumpty/*` route the web app calls, as you. The same validation, role check, blind-first rule, verified-email rule and consent rules therefore apply, and a rule added to a route applies to MCP too. A refusal comes back as the tool error text.
+- **Every tool goes through the app's own routes.** A tool call is dispatched in-process to the same `/api/humpty/*`, `/api/dumpty/*` or `/api/settings` route the web app calls, as you. The same validation, role check, blind-first rule, verified-email rule and consent rules therefore apply, and a rule added to a route applies to MCP too. A refusal comes back as the tool error text.
 - **No tool contacts anyone.** No tool takes free text addressed to a person. `request_intro` creates a request: the candidate gets the role's stored pitch through the usual flow and no name or contact detail reaches the employer until they accept. `answer_intro` is the candidate's own decision. Applying to a job is never done for you.
 - **A human yes for the two outward actions.** `answer_intro` and `request_intro` refuse unless `userHasConfirmed` is `true`, and their descriptions tell the model to pass it only after you said yes. This is a guard against accidents, not a lock: a model that lies can set it. The ultimate guard is the consent model itself (a request still needs the candidate's own yes) plus your client's approval prompt for tools marked non-read-only.
 - **Candidates are invisible to employers until they opt in** (the "discoverable" switch on the web app). There is no MCP tool for that switch, on purpose.
-- **Tokens.** 32 random bytes, prefix `hdp_`, stored as sha-256 only, shown once, optional expiry, `last used` recorded. A token works on `/api/mcp` only: it is not a session, so it cannot create, list or revoke tokens and is refused on every other route. At most 10 live tokens per account. Revoking is immediate. A deleted account's tokens stop working.
-- **Rate limits.** 120 calls a minute per token, 30 failed attempts a minute per IP.
+- **Tokens.** 32 random bytes, prefix `hdp_`, stored as sha-256 only, shown once, optional expiry, `last used` recorded. A token works on `/api/mcp` and, as `Authorization: Bearer`, on the REST API ([API.md](API.md#bearer-tokens-on-the-rest-api)); it is never accepted for token management, your model key, password, account deletion or admin routes. Scope `write` (default) or `read`. At most 10 live tokens per account. Revoking is immediate. A deleted account's tokens stop working.
+- **Rate limits.** 120 calls a minute per token (MCP and REST together), 30 failed attempts a minute per IP.
 - **Treat a token like a password.** Anyone holding it can do what the tools do as you. Use HTTPS on any instance that is not on your own machine (the token travels in a header). Prefer an expiry for tokens on shared machines.
 - **Prompt injection.** Job posts and candidate profiles are other people's text and reach the model through tool results. The consent rules above are enforced by the server, not by the model, so an injected instruction cannot make a tool send a message or share contact details without the candidate's yes. It could still mislead the model into editing your own profile or tracker; read what you approve.
 - **Search and match calls record bookkeeping** (the "how did this fit change" history and what you were shown, as the web app does). They change no profile data.
@@ -114,5 +139,5 @@ Results carry both `structuredContent` and a text copy (a one-line summary then 
 
 - Streamable HTTP, stateless: every POST is answered with JSON, `GET` and `DELETE` on `/api/mcp` answer `405` (allowed by the spec). No server-initiated notifications.
 - To run a tool the server creates a two-minute session row for you, calls the route inside the process, and deletes the row when the request ends. It never leaves the server.
-- Tested in `server/src/mcp/mcp.test.ts`: auth failures, revocation, expiry, role separation, a candidate flow (profile, search, match explanation, tracker), a company flow that ends in an intro request still waiting for the candidate's yes, a declined intro, rate limit, and the stdio entry driven by a real client against a real HTTP server.
+- Tested in `server/src/mcp/mcp.test.ts`: auth failures, revocation, expiry, role separation, a candidate flow (profile, search, match explanation, tracker), a company flow that ends in an intro request still waiting for the candidate's yes, a declined intro, rate limit, the stdio entry driven by a real client against a real HTTP server, the newer candidate and pipeline tools, read-only tokens and both prompts. Bearer REST is tested in `server/src/rest-bearer.test.ts`.
 - Not tested: Claude Code, Claude Desktop and Cursor themselves (none were driven); the commands and config snippets follow their documented formats. The SDK client was used for every test above.

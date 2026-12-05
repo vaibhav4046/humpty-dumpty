@@ -178,6 +178,81 @@ const answerIntro = tool({
   },
 });
 
+const removeFromTracker = tool({
+  name: 'remove_from_tracker', title: 'Stop tracking a job', role: 'candidate',
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  description: 'Remove a job from the candidate\'s tracker (and its note). Tells nobody anything.',
+  input: { jobId: id('Job id from list_tracker') },
+  async run(a, call) {
+    await api(call, 'DELETE', `/api/humpty/tracker/${enc(a.jobId)}`);
+    return { summary: 'Removed from the tracker.', data: { jobId: a.jobId, removed: true } };
+  },
+});
+
+const checkPostingOpen = tool({
+  name: 'check_posting_open', title: 'Is this posting still open?', role: 'candidate', annotations: { readOnlyHint: true, openWorldHint: true },
+  description: 'Check whether a job posting is still accepting applications, by reading its public page or job-board endpoint (never behind a login). Give a jobId from search_jobs, or a posting url.',
+  input: { jobId: z.string().min(1).max(120).optional(), url: z.string().min(8).max(600).optional().describe('An http(s) posting address, if the job is not on Humpty') },
+  async run(a, call) {
+    if (!a.jobId === !a.url) throw new ToolError('Give exactly one of jobId or url.');
+    const r = await api<Record<string, unknown>>(call, 'POST', '/api/humpty/tools/liveness', a.jobId ? { jobId: a.jobId } : { url: a.url });
+    return { summary: `Posting check: ${String(r.status ?? r.state ?? 'done')}.`, data: r };
+  },
+});
+
+const fitAdvice = tool({
+  name: 'fit_advice', title: 'Fit advice for one job', role: 'candidate', annotations: READ,
+  description: 'Honest advice on one job for this candidate: whether to apply, what is strong, what is missing and what to stress. Reads only.',
+  input: { jobId: id('Job id from search_jobs') },
+  async run(a, call) {
+    const r = await api<Record<string, unknown>>(call, 'POST', '/api/humpty/tools/fit', { jobId: a.jobId });
+    return { summary: `Fit advice for ${a.jobId}${typeof r.verdict === 'string' ? `: ${r.verdict}` : ''}.`, data: r };
+  },
+});
+
+const tailorCv = tool({
+  name: 'tailor_cv', title: 'Draft a tailored CV and cover letter', role: 'candidate', annotations: { readOnlyHint: true, openWorldHint: false },
+  description: 'Draft a CV and cover letter for one job from the candidate\'s own profile (or a CV they paste). A draft only: nothing is stored, submitted or sent, and nothing is invented beyond the profile. The candidate reviews it and applies on the employer\'s page themselves.',
+  input: { jobId: id('Job id from search_jobs'), cvText: z.string().max(30000).optional().describe('The candidate\'s CV text, if they pasted one; used for this draft only') },
+  async run(a, call) {
+    const r = await api<Record<string, unknown>>(call, 'POST', '/api/humpty/tools/tailor', a);
+    return { summary: 'Draft ready (not sent anywhere). Show it to the candidate to review.', data: r };
+  },
+});
+
+const runDigest = tool({
+  name: 'run_digest', title: 'Send me my digest now', role: 'candidate', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  description: 'Send the candidate their own match digest now (to their in-app outbox, or email if they chose it). Goes only to the candidate.',
+  input: {},
+  async run(_a, call) {
+    const r = await api<{ sent: unknown }>(call, 'POST', '/api/humpty/digest');
+    return { summary: r.sent ? 'Digest sent to you.' : 'Nothing new to send.', data: { sent: r.sent } };
+  },
+});
+
+// ---------------------------------------------------------------- both roles: settings
+
+const settingsTools = (['candidate', 'company'] as const).flatMap((role) => [
+  tool({
+    name: 'get_settings', title: 'Get my settings', role, annotations: READ,
+    description: 'The person\'s own settings: autopilot, notifications (digest, minimum fit, channel, quiet hours), feed and hiring defaults.',
+    input: {},
+    async run(_a, call) {
+      const r = await api<{ settings: Record<string, unknown> }>(call, 'GET', '/api/settings');
+      return { summary: 'Your settings.', data: { settings: r.settings } };
+    },
+  }),
+  tool({
+    name: 'set_autopilot', title: 'Switch autopilot on or off', role, annotations: WRITE,
+    description: 'Switch autopilot on or off. Autopilot only re-matches and notifies the person themselves: it never applies, messages anyone or requests an introduction.',
+    input: { enabled: z.boolean() },
+    async run(a, call) {
+      const r = await api<{ settings: Record<string, unknown> }>(call, 'PATCH', '/api/settings', { autopilot: { enabled: a.enabled } });
+      return { summary: `Autopilot is ${a.enabled ? 'on' : 'off'}.`, data: { settings: r.settings } };
+    },
+  }),
+]);
+
 // ---------------------------------------------------------------- company (Dumpty)
 
 const briefFields = {
@@ -266,11 +341,91 @@ const requestIntro = tool({
   },
 });
 
+const employerHome = tool({
+  name: 'employer_home', title: 'My hiring overview', role: 'company', annotations: READ,
+  description: 'One overview of every role: brief completeness, new candidates not yet seen, saved and hired counts, introductions pending or accepted, and open brief questions.',
+  input: {},
+  async run(_a, call) {
+    const r = await api<{ roles: unknown[]; totals: Record<string, number> }>(call, 'GET', '/api/dumpty/home');
+    return { summary: `${r.roles.length} role${r.roles.length === 1 ? '' : 's'}; ${r.totals.newCandidates ?? 0} new candidates, ${r.totals.introsPending ?? 0} intros pending.`, data: r as unknown as Record<string, unknown> };
+  },
+});
+
+const pipelineBoard = tool({
+  name: 'pipeline_board', title: 'Pipeline board for a role', role: 'company', annotations: READ,
+  description: 'The role\'s pipeline grouped by stage with counts. Names stay hidden on a blind role until the candidate said yes.',
+  input: { roleId: id('Role id from list_roles') },
+  async run(a, call) {
+    const r = await api<Record<string, unknown>>(call, 'GET', `/api/dumpty/roles/${enc(a.roleId)}/pipeline/board`);
+    return { summary: `Pipeline for ${a.roleId}.`, data: r };
+  },
+});
+
+const triageCandidate = tool({
+  name: 'triage_candidate', title: 'Save or pass on a candidate', role: 'company', annotations: WRITE,
+  description: 'Save a shortlisted candidate to the role\'s pipeline, or pass on them (archived). Private to the employer: the candidate is not told.',
+  input: { roleId: id('Role id'), candidateId: id('candidateId from shortlist'), action: z.enum(['save', 'pass']), note: z.string().max(500).optional() },
+  async run(a, call) {
+    await api(call, 'POST', `/api/dumpty/roles/${enc(a.roleId)}/candidates/${enc(a.candidateId)}/${a.action}`, { note: a.note });
+    return { summary: a.action === 'save' ? 'Saved to the pipeline.' : 'Passed (archived).', data: { roleId: a.roleId, candidateId: a.candidateId, action: a.action } };
+  },
+});
+
+const moveStage = tool({
+  name: 'move_stage', title: 'Move a candidate to a pipeline stage', role: 'company', annotations: WRITE,
+  description: 'Move a candidate already in the role\'s pipeline to another stage (for example saved, archived, hired; the server lists what it accepts if a stage is refused). Intro stages change only through the consent flow, never here. Moving to hired may notify the employer\'s own webhooks.',
+  input: { roleId: id('Role id'), candidateId: id('candidateId from pipeline_board'), stage: z.string().min(2).max(40), note: z.string().max(500).optional() },
+  async run(a, call) {
+    const r = await api<{ entry: unknown }>(call, 'POST', `/api/dumpty/roles/${enc(a.roleId)}/pipeline/${enc(a.candidateId)}`, { stage: a.stage, note: a.note });
+    return { summary: `Moved to ${a.stage}.`, data: { entry: r.entry } };
+  },
+});
+
+const roleQuestions = tool({
+  name: 'role_questions', title: 'Open questions on a brief', role: 'company', annotations: READ,
+  description: 'The questions still open on a role\'s brief (role, skills, level, where, comp, signals, pitch), each with what a good answer looks like. Answer one with answer_role_question.',
+  input: { roleId: id('Role id') },
+  async run(a, call) {
+    const r = await api<{ questions: unknown[]; completeness: number }>(call, 'GET', `/api/dumpty/roles/${enc(a.roleId)}/questions`);
+    return { summary: `${r.questions.length} open question${r.questions.length === 1 ? '' : 's'}, brief ${Math.round(r.completeness * 100)}% complete.`, data: r as unknown as Record<string, unknown> };
+  },
+});
+
+const answerRoleQuestion = tool({
+  name: 'answer_role_question', title: 'Answer or skip a brief question', role: 'company', annotations: WRITE,
+  description: 'Answer one open brief question with the employer\'s own words, or skip it. Answer shapes by key: role/skills/signals/pitch {text}, level {seniority}, where {location, remote}, comp {min, max, currency}. Only use facts the employer gave you.',
+  input: {
+    roleId: id('Role id'), key: z.string().min(2).max(20).describe('Question key from role_questions'),
+    answer: z.record(z.string(), z.unknown()).optional().describe('The answer object for this key'), skip: z.boolean().optional(),
+  },
+  async run(a, call) {
+    const base = `/api/dumpty/roles/${enc(a.roleId)}/questions/${enc(a.key)}`;
+    if (a.skip) {
+      const r = await api<{ questions: unknown[] }>(call, 'POST', `${base}/skip`);
+      return { summary: `Skipped ${a.key}.`, data: r as unknown as Record<string, unknown> };
+    }
+    if (!a.answer) throw new ToolError('Give an answer object, or skip: true.');
+    const r = await api<{ version: number; questions: unknown[] }>(call, 'POST', `${base}/answer`, a.answer);
+    return { summary: `Answered ${a.key}; brief saved as version ${r.version}.`, data: r as unknown as Record<string, unknown> };
+  },
+});
+
+const runRoleDigest = tool({
+  name: 'run_digest', title: 'Send me a role digest now', role: 'company', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  description: 'Send the employer their own digest of new candidates for one role now. Goes only to the employer; candidates are not contacted.',
+  input: { roleId: id('Role id') },
+  async run(a, call) {
+    const r = await api<{ sent: unknown }>(call, 'POST', `/api/dumpty/roles/${enc(a.roleId)}/digest`);
+    return { summary: r.sent ? 'Digest sent to you.' : 'Nothing new to send.', data: { roleId: a.roleId, sent: r.sent } };
+  },
+});
+
 // ---------------------------------------------------------------- registry and resources
 
 const TOOLS: ToolDef[] = [
-  searchJobs, getJob, explainMatch, getProfile, updateProfile, listTracker, addToTracker, listIntros, answerIntro,
-  listRoles, createRole, getBrief, updateBrief, shortlist, requestIntro,
+  searchJobs, getJob, explainMatch, getProfile, updateProfile, listTracker, addToTracker, removeFromTracker, checkPostingOpen, fitAdvice, tailorCv, runDigest, listIntros, answerIntro,
+  listRoles, createRole, getBrief, updateBrief, shortlist, requestIntro, employerHome, pipelineBoard, triageCandidate, moveStage, roleQuestions, answerRoleQuestion, runRoleDigest,
+  ...settingsTools,
 ];
 export const toolsFor = (role: Role): ToolDef[] => TOOLS.filter((t) => t.role === role);
 
@@ -290,3 +445,32 @@ export const RESOURCES: ResourceDef[] = [
 
 export const INSTRUCTIONS = `Humpty & Dumpty is a consent-first hiring network. You act for one signed-in person (a candidate or an employer) and can do only what that person can do in the web app.
 Rules: never contact anyone yourself; an introduction is a request that the candidate must accept before any contact detail is shared; candidates may be shown blind (no names) until they say yes. Before you call answer_intro or request_intro, put the decision to the person and pass userHasConfirmed true only after they said yes. Do not invent facts about the person: ask. Applying to a job is always done by the candidate on the employer's own page.`;
+
+// ---------------------------------------------------------------- prompts (ready-made workflows a client can offer as a slash command)
+
+export interface PromptDef { name: string; title: string; description: string; role: Role; args: Record<string, z.ZodType<string | undefined>>; text: (a: Record<string, string | undefined>) => string }
+
+export const PROMPTS: PromptDef[] = [
+  {
+    name: 'daily_job_hunt', title: 'Daily job hunt', role: 'candidate',
+    description: 'Search, check fit, check postings are still open, draft tailored CVs for the top 3 and track them. Never applies.',
+    args: { focus: z.string().max(120).optional().describe('Keywords for today, e.g. "rust backend remote"') },
+    text: (a) => `Run my daily job hunt on Humpty${a.focus ? `, focused on: ${a.focus}` : ''}.
+1. get_profile; if it is thin, tell me what is missing and stop.
+2. search_jobs (sort by match, limit 15${a.focus ? `, q "${a.focus}"` : ''}) and skip anything already tracked.
+3. For the best 5: fit_advice, then check_posting_open; drop closed postings.
+4. For the top 3 still open: tailor_cv, then add_to_tracker with status "saved" and a one-line note on why.
+5. Give me a short table: role, company, fit, pay, visa signal, apply link, and the tailored drafts.
+Never apply, never mark anything "applied", never contact anyone: I apply myself on the employer's page.`,
+  },
+  {
+    name: 'fill_role', title: 'Fill a role', role: 'company',
+    description: 'Check the brief, shortlist candidates and summarise them. Asks before any introduction request.',
+    args: { roleId: z.string().max(200).optional().describe('Role id; leave empty to pick from list_roles') },
+    text: (a) => `Help me fill ${a.roleId ? `role ${a.roleId}` : 'a role (list_roles first and ask me which one)'} on Dumpty.
+1. get_brief and role_questions; if the brief is under 50% complete, ask me the open questions and save my answers with answer_role_question. Do not invent answers.
+2. shortlist (limit 10) and summarise the best 5: fit, must-haves met, reasons, gaps. Respect blind mode: no guessing at names.
+3. Ask me which to save or pass (triage_candidate) and which to request an introduction to.
+4. Only after I say yes for a specific candidate, call request_intro with userHasConfirmed true. An intro is only a request: the candidate decides.`,
+  },
+];

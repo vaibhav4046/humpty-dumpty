@@ -41,7 +41,7 @@ Add Humpty & Dumpty
 ```
 I'm the author of this project, adding it per the contribution guide.
 
-Humpty & Dumpty is an open-source (MIT) hiring app with an AI agent on each side: a candidate's agent that interviews them and builds an editable profile, and an employer's agent that writes a role brief and ranks candidates blind by default. An introduction is sent only after the candidate accepts. It is self-hosted: one Node 24 process and one SQLite file, no external service required. It also exposes an MCP server (15 tools).
+Humpty & Dumpty is an open-source (MIT) hiring app with an AI agent on each side: a candidate's agent that interviews them and builds an editable profile, and an employer's agent that writes a role brief and ranks candidates blind by default. An introduction is sent only after the candidate accepts. It is self-hosted: one Node 24 process and one SQLite file, no external service required. It also exposes an MCP server (28 tools and 2 workflow prompts; tested with the official SDK client, not with Claude Code, Claude Desktop or Cursor).
 
 Checklist from your guide:
 - [ ] Entry is in the right category and in alphabetical order
@@ -60,6 +60,6 @@ Status, stated plainly: early; no real users yet; measurements are small and lis
 | MIT | `LICENSE` |
 | Agent for candidates and agent for employers; editable profile; role brief; blind by default | `README.md` "In 30 seconds"; `docs/ARCHITECTURE.md` flows 1, 5, 6 |
 | Introductions only after the candidate accepts | `docs/ARCHITECTURE.md` flow 6; `server/src/mcp/mcp.test.ts` |
-| MCP server, 15 tools, Streamable HTTP and stdio relay | `docs/MCP.md`; `server/src/mcp/tools.ts`; `server/src/mcp-stdio.ts` |
+| MCP server, 28 tools, Streamable HTTP and stdio relay | `docs/MCP.md`; `server/src/mcp/tools.ts`; `server/src/mcp-stdio.ts` |
 | No hosted demo | `README.md` Status table (no hosted instance), Quick start |
 | Early; no real users; small measurements; other MCP clients not driven | `README.md` Status table; `docs/EVAL.md`; `docs/MCP.md` last section |

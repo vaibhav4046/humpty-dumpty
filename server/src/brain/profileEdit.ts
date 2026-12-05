@@ -11,9 +11,18 @@ const text = (max: number) => z.string().trim().max(max);
 const item = z.string().trim().min(1).max(160);
 const listOps = z.object({ add: z.array(item).max(20).optional(), remove: z.array(item).max(20).optional(), set: z.array(item).max(20).optional() });
 const mode = z.enum(['remote', 'hybrid', 'onsite']);
+/** an approved achievement line: the candidate's own words, kept as written */
+export const bulletSchema = z.string().trim().min(3).max(220);
+export const experienceSchema = z.object({
+  title: text(100).min(1), company: text(100).default(''), period: text(40).default(''), bullets: z.array(bulletSchema).max(8).optional(),
+});
 
 export const profileEditSchema = z.object({
   headline: text(160).nullable().optional(),
+  /** your own summary; null or empty goes back to the generated one (which is never used as a CV fact) */
+  summary: text(600).nullable().optional(),
+  /** the whole role list (replaces it); null clears it */
+  experience: z.array(experienceSchema).max(8).nullable().optional(),
   currentTitle: text(100).nullable().optional(),
   currentCompany: text(100).nullable().optional(),
   yearsExperience: z.number().min(0).max(50).nullable().optional(),
@@ -64,6 +73,8 @@ export function applyProfileEdit(cur: CandidateProfile, e: ProfileEdit, skipped:
   const p: CandidateProfile = { ...cur, skills: [...cur.skills], goals: [...cur.goals], dealbreakers: [...cur.dealbreakers] };
   if (e.currentTitle !== undefined) { p.currentTitle = e.currentTitle ?? ''; if (!p.currentTitle) p.headline = ''; }
   if (e.currentCompany !== undefined) p.currentCompany = e.currentCompany ?? '';
+  if (e.summary !== undefined) { p.summaryByUser = !!e.summary; p.summary = e.summary ?? ''; }
+  if (e.experience !== undefined) { if (e.experience?.length) p.experience = e.experience.map((r) => (r.bullets?.length ? r : { title: r.title, company: r.company, period: r.period })); else delete p.experience; }
   if (e.yearsExperience !== undefined) p.yearsExperience = e.yearsExperience ?? 0;
   if (e.location !== undefined) p.location = e.location ?? '';
   if (e.seniority) p.seniority = e.seniority;

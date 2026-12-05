@@ -10,6 +10,7 @@ import { FedError, eligibleCandidates, fedDeps, federationEnabled, listPeers, pe
 import type { PeerRow } from './federation.ts';
 import * as repo from './repo.ts';
 import { fireWebhooks } from './services.ts';
+import { VERIFY_FIRST, verifiedCompany } from './pipeline.ts';
 import { uid } from './text.ts';
 
 // Cross-instance introductions. The employer's instance asks, the candidate's HOME instance shows the candidate a request, and contact
@@ -63,6 +64,8 @@ async function send(db: Db, peer: PeerRow, type: 'intro.request' | 'intro.answer
 export async function requestFedIntro(db: Db, owner: User, roleId: string, cardLocalId: string, net: FedNet = fedDeps.net): Promise<IntroView> {
   const role = repo.getRole(db, roleId);
   if (!role || role.ownerId !== owner.id) throw new FedError(404, 'role not found');
+  // the person on the other instance is real: same rule as a local introduction (inbound requests carry the peer's identity instead)
+  if (!verifiedCompany(db, role)) throw new FedError(403, VERIFY_FIRST);
   const card = db.get<{ remote_id: string; peer_id: string }>('SELECT remote_id, peer_id FROM fed_cards WHERE id = ?', cardLocalId);
   const peer = card ? peerById(db, card.peer_id) : undefined;
   if (!card || !peer) throw new FedError(404, 'that candidate card is not available (it may have been withdrawn)');

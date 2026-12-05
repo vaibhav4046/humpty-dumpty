@@ -2,7 +2,7 @@
 // and an information-only visa note. Pure functions; routes/hiring.ts wires them to the database.
 import { z } from 'zod';
 import type { CandidateMatch, CandidateProfile, Criterion, HiringBrief, Job } from '../../shared/types.ts';
-import { BRIEF_ORDER, briefFilled } from './brain/brief.ts';
+import { BRIEF_ORDER, briefFilled, briefingSlots } from './brain/brief.ts';
 import type { BriefField } from './brain/brief.ts';
 import { extractSkills } from './skills.ts';
 import { salaryBenchmark } from './services.ts';
@@ -16,6 +16,10 @@ const QUESTIONS: Record<BriefField, Omit<BriefQuestion, 'key'>> = {
   level: { kind: 'level', prompt: 'What level are you hiring at?', hint: '' },
   where: { kind: 'where', prompt: 'Where is the role based?', hint: 'A city, or choose remote.' },
   comp: { kind: 'comp', prompt: 'What is the pay range (per year)?', hint: 'Honest ranges get better replies.' },
+  team: { kind: 'text', prompt: 'Which team will they join, and who will they report to?', hint: 'e.g. Payments platform, 6 engineers; reports to the CTO' },
+  whyOpen: { kind: 'text', prompt: 'Why is this role open now?', hint: 'e.g. New product line, or a backfill' },
+  process: { kind: 'text', prompt: 'What are the interview steps, in order? Separate with commas.', hint: 'e.g. 30 min call, take-home, team interview' },
+  extras: { kind: 'text', prompt: 'Any nice-to-haves or dealbreakers? Start with "dealbreaker:" for a hard no.', hint: 'e.g. fintech experience, open source' },
   signals: { kind: 'text', prompt: 'Any signals you like, or red flags to avoid?', hint: 'e.g. has built a team from scratch' },
   pitch: { kind: 'text', prompt: 'What would you say to make a candidate curious? (40+ characters)', hint: 'Candidates see this, never the brief.' },
 };
@@ -34,6 +38,10 @@ export const ANSWER_SCHEMA: Record<BriefField, z.ZodType<Record<string, unknown>
   comp: z.object({ min: z.number().min(0), max: z.number().min(0).nullable().default(null), currency: z.string().length(3).default('GBP') })
     .refine((v) => v.max == null || v.max >= v.min, 'max must be at least min'),
   signals: z.object({ text: z.string().trim().min(3).max(600) }),
+  team: z.object({ text: z.string().trim().min(2).max(300) }),
+  whyOpen: z.object({ text: z.string().trim().min(3).max(300) }),
+  process: z.object({ text: z.string().trim().min(3).max(600) }),
+  extras: z.object({ text: z.string().trim().min(2).max(600) }),
   pitch: z.object({ text: z.string().trim().min(41).max(800) }),
 };
 
@@ -51,7 +59,19 @@ export function applyAnswer(brief: HiringBrief, key: BriefField, v: Record<strin
     case 'where': return { ...brief, location: String(v.location ?? ''), remote: v.remote as HiringBrief['remote'] };
     case 'comp': return { ...brief, salaryMin: v.min as number, salaryMax: (v.max as number | null) ?? null, currency: String(v.currency) };
     case 'signals': return { ...brief, signals: [...new Set([...brief.signals, ...list(String(v.text))])].slice(0, 8) };
-    case 'pitch': return { ...brief, pitch: String(v.text) };
+    case 'pitch': return { ...brief, pitch: String(v.text), pitchDrafted: false };
+    case 'team': {
+      const slots = briefingSlots(String(v.text), 'team');
+      return { ...brief, team: slots.team ?? brief.team, reportsTo: slots.reportsTo ?? brief.reportsTo };
+    }
+    case 'whyOpen': return { ...brief, whyOpen: String(v.text).slice(0, 200) };
+    case 'process': return { ...brief, interviewSteps: list(String(v.text)).slice(0, 8) };
+    case 'extras': {
+      const t = String(v.text);
+      const brk = t.match(/\bdeal-?breakers?\s*:\s*([\s\S]+)$/i);
+      const nice = brk ? t.slice(0, brk.index) : t;
+      return { ...brief, niceToHaves: list(nice).length ? list(nice) : brief.niceToHaves ?? ['none'], ...(brk ? { dealbreakers: list(brk[1]) } : {}) };
+    }
   }
 }
 

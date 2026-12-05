@@ -2,6 +2,7 @@
 // role settings and per-user settings. Shapes follow docs/API-MATCHING.md, docs/API-SETTINGS.md and server/src/routes/supply.ts.
 import type { CandidateMatch, HiringBrief, PipelineStage, PublicJob } from '../../shared/types';
 import { request } from './api';
+import type { FunnelData } from './pages/dumpty/employerLogic';
 
 // ---------- bring your roles ----------
 
@@ -34,7 +35,8 @@ export interface EmployerCompany {
 
 /** What the candidate agreed to share, present once the intro is accepted. `simulated` marks a demo person with no real inbox. */
 export interface IntroContact { name: string; email: string; simulated: boolean; schedulingUrl: string | null }
-export type BoardItem = { id: string; roleId: string; candidateId: string; stage: PipelineStage; note: string; updatedAt: string; candidate: CandidateMatch; contact?: IntroContact | null };
+/** moves: the stages the server allows for this entry now (its own included) */
+export type BoardItem = { id: string; roleId: string; candidateId: string; stage: PipelineStage; note: string; updatedAt: string; candidate: CandidateMatch; contact?: IntroContact | null; moves?: PipelineStage[] };
 export interface BoardData { stages: Record<PipelineStage, BoardItem[]>; counts: Record<PipelineStage, number>; total: number; blind: boolean }
 
 // ---------- settings ----------
@@ -57,8 +59,12 @@ export const employerApi = {
   rolesOf: (company: string) => request<{ jobs: PublicJob[]; total: number }>('GET', `/api/public/jobs?q=${encodeURIComponent(company)}`),
 
   board: (roleId: string) => request<BoardData>('GET', `/api/dumpty/roles/${roleId}/pipeline/board`),
-  move: (roleId: string, candidateId: string, stage: PipelineStage, note?: string) =>
-    request<{ entry: { stage: PipelineStage; note: string }; board: BoardData }>('PUT', `/api/dumpty/roles/${roleId}/pipeline/${candidateId}`, { stage, note }),
+  /** candidateNote is passed on to the candidate when they are archived or hired; note stays private */
+  move: (roleId: string, candidateId: string, stage: PipelineStage, note?: string, candidateNote?: string) =>
+    request<{ entry: { stage: PipelineStage; note: string }; notified?: boolean; board: BoardData }>('PUT', `/api/dumpty/roles/${roleId}/pipeline/${candidateId}`, { stage, note, ...(candidateNote ? { candidateNote } : {}) }),
+  funnel: (roleId: string) => request<FunnelData>('GET', `/api/dumpty/roles/${roleId}/funnel`),
+  roleFromText: (b: { text: string; company?: string; companyId?: string; title?: string }) => request<{ role: { id: string }; brief: HiringBrief }>('POST', '/api/dumpty/roles/from-text', b),
+  roleFromJob: (jobId: string) => request<{ role: { id: string }; brief: HiringBrief }>('POST', `/api/dumpty/roles/from-job/${encodeURIComponent(jobId)}`, {}),
 
   setRoleFlags: (roleId: string, patch: { blind?: boolean; listed?: boolean; schedulingUrl?: string | null }) => request<RoleFlags>('PATCH', `/api/dumpty/roles/${roleId}`, patch),
   setBrief: (roleId: string, patch: Partial<HiringBrief>) => request<{ brief: HiringBrief; version: number }>('PUT', `/api/dumpty/roles/${roleId}/brief`, patch),

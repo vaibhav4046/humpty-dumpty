@@ -84,7 +84,8 @@ export function sanitizeBriefPatch(raw: unknown, sourceText: string): BriefPatch
   if (d.seniority) { patch.seniority = d.seniority; patch.levelKnown = true; }
   if (d.skills?.length) patch.skills = normalizeSkills(d.skills).filter((s) => sourceText.toLowerCase().includes(s.toLowerCase()) || extractSkills(sourceText).includes(s));
   const crit = [
-    ...(d.mustHaves ?? []).map((l) => ({ label: l, must: true, weight: 5 })),
+    // the model's reading, not the manager's words: Dumpty asks to confirm these before the brief counts them (rule-read ones merge in as stated)
+    ...(d.mustHaves ?? []).map((l) => ({ label: l, must: true, weight: 5, inferred: true })),
     ...(d.niceToHaves ?? []).map((l) => ({ label: l, must: false, weight: 2 })),
   ].slice(0, 8);
   const hints = [...(d.signals ?? []), ...(d.antiSignals ?? [])].map((x) => x.toLowerCase());

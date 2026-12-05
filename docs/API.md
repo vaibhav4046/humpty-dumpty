@@ -30,6 +30,7 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `POST /me/password` | user | change password; other devices are signed out |
 | `GET /me/export` | user | everything held about the account as one JSON file |
 | `DELETE /me` | user | hard delete; body `{ password }` |
+| `GET /me/llm`, `PUT /me/llm`, `DELETE /me/llm`, `POST /me/llm/test` | user, session cookie only (`403` with any `Authorization` header) | your own model: `PUT { provider: "claude", model, apiKey? }` or `{ provider: "openai", baseUrl, model, apiKey? }`; the key is never sent back. 10 changes and 20 tests an hour. See docs/BYO-MODEL.md |
 
 ## Candidate: Humpty (`/humpty/*`, candidate)
 
@@ -40,7 +41,7 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `GET /humpty/profile` | `{ id, profile, networkOptIn, missing }`. `missing` lists what is still empty, from `role`, `years`, `skills`, `goals`, `where`, `salary`, `dealbreakers`, `openness` (same names as `PATCH`) |
 | `PUT /humpty/profile` | older whole-field edit |
 | `PATCH /humpty/profile` | set or clear any field, add or remove list items (see API-PROFILE-EDIT) |
-| `POST /humpty/cv` | `{ text, apply }`; preview or apply a pasted CV; the text is never stored |
+| `POST /humpty/cv` | `{ text, apply, bullets? }`; preview or apply a pasted CV; the preview lists each role's achievement lines and only the ones sent back in `bullets` are kept. Section headings ("HIGHLIGHTS", "Experience:") are never read as a title or company. The text is never stored |
 | `POST /humpty/network` | `{ optIn }`; switch discoverability by employers on or off (off for new accounts) |
 | `GET /humpty/feed` | top matches and most recent, with unseen counts and the visa-hidden count |
 | `GET /humpty/jobs` | search and filters: `q`, `location`, `remote`, `minSalary`, `currency`, `seniority`, `source`, `sort`, `limit`, `offset`, `includeHidden`; reports why roles were hidden |
@@ -52,9 +53,11 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `GET /humpty/home` | digest: new for you, top picks, recently tracked, top companies, pending intros |
 | `GET /humpty/matches` | ranked matches (older list) |
 | `GET /humpty/summary` | pending intro count and the latest one |
-| `GET /humpty/tracker`, `PUT /humpty/tracker/:jobId`, `DELETE /humpty/tracker/:jobId` | tracker (saved, applied, interviewing, offer, rejected) |
+| `GET /humpty/tracker`, `PUT /humpty/tracker/:jobId`, `DELETE /humpty/tracker/:jobId` | tracker (saved, applied, interviewing, offer, rejected). `PUT` also takes `nextActionAt` (ISO date-time, `null` clears) and `followUpNote`; items carry `appliedAt`, `followUpDue`, `postingClosed` and, when due, a follow-up draft |
+| `POST /humpty/jobs/:id/outreach-draft` | a note you can send the hiring team yourself, with the apply link and where to look for the right person. Nothing is sent or looked up. 30 an hour; `400` with no title or skills on your profile |
+| `GET /humpty/drafts`, `DELETE /humpty/drafts/:id` | application drafts autopilot prepared; read and delete only, never sent |
 | `GET /humpty/intros` | intros with the consent card |
-| `POST /humpty/intros/:id/decide` | `{ accept }` |
+| `POST /humpty/intros/:id/decide` | `{ accept }`. `409` once answered or withdrawn (including when the employer passed while it was waiting) |
 | `POST /humpty/intros/:id/revoke` | withdraw after accepting; already-shared details cannot be recalled |
 | `POST /humpty/mock/question`, `POST /humpty/mock/feedback` | mock interview |
 | `GET /humpty/salary` | pay benchmark from this server's own jobs |
@@ -65,7 +68,9 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | Method and path | What it does |
 |---|---|
 | `GET /dumpty/home` | summary per role: new candidates, intros waiting, open questions |
-| `GET /dumpty/roles`, `POST /dumpty/roles` | list roles; create one `{ title, company }` (new roles are blind) |
+| `GET /dumpty/roles`, `POST /dumpty/roles` | list roles; create one `{ title, company, companyId? }` (new roles are blind) |
+| `POST /dumpty/roles/from-text` | `{ text, title?, company? or companyId? }`: role and brief from a pasted job description; what it does not state is asked in the chat |
+| `POST /dumpty/roles/from-job/:jobId` | role from a posting on the board of a company you claimed (`403` otherwise) |
 | `GET /dumpty/roles/:id`, `PATCH /dumpty/roles/:id` | read; set `blind`, `listed`, `schedulingUrl`. Listing needs a confirmed email (when mail is on), a skill and 50% brief completeness |
 | `POST /dumpty/chat` | `{ roleId, text }`; brief by conversation (SSE) |
 | `GET /dumpty/roles/:id/history` | chat history |
@@ -74,13 +79,15 @@ Access column: **public** = no sign-in, **user** = any signed-in account, **cand
 | `GET /dumpty/roles/:id/shortlist` | shortlist with a one-line take, unseen flags and a pay check |
 | `GET /dumpty/roles/:id/candidates` | candidates best-first (API-MATCHING section 4) |
 | `POST /dumpty/roles/:id/candidates/:cid/seen` | mark seen |
-| `POST /dumpty/roles/:id/candidates/:cid/save`, `.../pass` | `{ note? }`; teaches the ranking |
+| `POST /dumpty/roles/:id/candidates/:cid/save`, `.../pass` | `{ note?, candidateNote? }`; teaches the ranking. A pass withdraws a still-pending intro request |
 | `POST /dumpty/roles/:id/candidates/:cid/intro` | request an intro (needs a confirmed email when mail is on) |
-| `GET /dumpty/roles/:id/pipeline`, `GET .../pipeline/board`, `PUT` or `POST .../pipeline/:cid` | pipeline; move a candidate `{ stage, note? }` |
+| `GET /dumpty/roles/:id/pipeline`, `GET .../pipeline/board`, `PUT` or `POST .../pipeline/:cid` | pipeline; move a candidate `{ stage, note?, candidateNote? }`. `note` stays private; `candidateNote` is passed on when the candidate is told they were archived or hired. Archiving with a pending intro withdraws it |
+| `GET /dumpty/roles/:id/funnel` | reached per stage, conversion, median days from intro to hire |
 | `POST /dumpty/roles/:id/exclude` | `{ names }` exclusion list |
 | `POST /dumpty/roles/:id/digest` | send yourself a digest for this role |
 | `GET /dumpty/roles/:id/fairness` | name-shuffle check and the fields used and never used |
 | `GET /dumpty/webhooks`, `POST /dumpty/webhooks`, `DELETE /dumpty/webhooks/:id` | HMAC-signed outbound webhooks |
+| `GET /dumpty/webhooks/deliveries` | your last 50 deliveries with status, attempts and last error |
 
 ## Jobs supply and company claims (`/api`)
 
@@ -128,13 +135,25 @@ Setup, tool list and security notes: [MCP.md](MCP.md).
 
 | Method and path | Access | What it does |
 |---|---|---|
-| `GET /tokens` | user (session cookie only) | `{ tokens: [{ id, role, name, hint, createdAt, expiresAt, lastUsedAt }] }`. Never contains a token or its hash |
-| `POST /tokens` | user (session cookie only) | `{ name (1-60), expiresInDays? (1-365) }` returns `{ token: "hdp_...", id, name, hint, role, createdAt, expiresAt, lastUsedAt, note }`. **The token is shown once**; only its sha-256 is stored. 20 creations an hour, at most 10 live tokens per user (`409`) |
+| `GET /tokens` | user (session cookie only) | `{ tokens: [{ id, role, name, hint, scope, createdAt, expiresAt, lastUsedAt }] }`. Never contains a token or its hash |
+| `POST /tokens` | user (session cookie only) | `{ name (1-60), expiresInDays? (1-365), scope? ("write" default, or "read") }` returns `{ token: "hdp_...", id, name, hint, role, scope, createdAt, expiresAt, lastUsedAt, note }`. **The token is shown once**; only its sha-256 is stored. 20 creations an hour, at most 10 live tokens per user (`409`) |
 | `DELETE /tokens/:id` | user (session cookie only) | revoke; takes effect on the next request. `404` for an unknown id or someone else's |
 | `POST /mcp` | bearer token | MCP streamable HTTP (JSON-RPC 2.0), stateless: no session id, each POST is answered with JSON. Header `Authorization: Bearer hdp_...`. `401` for a missing, unknown, expired or revoked token (with `WWW-Authenticate: Bearer`), `429` after 120 calls a minute per token or 30 failed attempts a minute per IP. Candidate tokens get the Humpty tools, company tokens the Dumpty tools |
 | `GET /mcp`, `DELETE /mcp` | n/a | `405` (`Allow: POST`): the server offers no server-initiated stream and has no session to close, which the MCP spec permits |
 
-A token is not a session: it is refused on every other `/api` route, including `/api/tokens`.
+### Bearer tokens on the REST API
+
+Scripts can call the REST routes with the same token instead of a session cookie: `Authorization: Bearer hdp_...`. The token acts as its owner with the owner's role, through the same validation, role and consent checks as the web app. A machine-readable description of the main routes is served at `GET /api/openapi.json` (source: [openapi.json](openapi.json)).
+
+```sh
+curl -H "Authorization: Bearer $HD_TOKEN" "$HD_URL/api/humpty/jobs?q=python&limit=5"
+curl -X PUT -H "Authorization: Bearer $HD_TOKEN" -H 'content-type: application/json' -d '{"status":"saved"}' "$HD_URL/api/humpty/tracker/<jobId>"
+```
+
+- **Scopes.** A `write` token (the default, and every token made before scopes existed) may do what its owner can. A `read` token gets `403` on anything but `GET`; over MCP it only lists read-only tools.
+- **Never with a token** (`403`, whatever the scope): `/api/tokens*`, `/api/me/llm*` (your own model key), `POST /api/me/password`, `/api/me/email*` (reserved), `DELETE /api/me`, `/api/admin/*` and `/api/digest/run`. Those need the signed-in web app. `GET /api/me` stays a cookie question and answers `{ user: null }` to a token.
+- **CSRF.** A request with a bearer header and no cookie carries no ambient credential, so it is exempt from the cross-site check (a page on another site cannot set `Authorization` without a CORS preflight, which this server never answers). With a cookie as well, the usual CSRF rules apply. Bodies must still be JSON.
+- **Limits.** 120 calls a minute per token, shared with `/api/mcp`; 30 failed token attempts a minute per IP. `401` (with `WWW-Authenticate: Bearer`) for an unknown, expired or revoked token. `last used` is updated at most once a minute.
 
 ## Sitemap and robots (not under `/api`)
 

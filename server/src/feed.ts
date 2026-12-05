@@ -1,6 +1,7 @@
 // Explore feed for candidates: honest salary estimates, visa signals, a one-line "take" per job,
 // company roll-ups and unseen tracking. Pure functions; routes in routes/humpty.ts call these.
 import type { CandidateProfile, Job, JobMatch, MatchChange } from '../../shared/types.ts';
+import { memoText } from './text.ts';
 
 export type VisaSignal = 'sponsors' | 'no_sponsor' | 'unknown';
 
@@ -22,11 +23,14 @@ const SPONSORS = [
 
 /** Heuristic reading of a posting's visa wording. "unknown" is the honest default. */
 export function visaSignal(job: Pick<Job, 'title' | 'description'>): VisaSignal {
-  const t = `${job.title}\n${job.description}`;
+  return visaOfText(`${job.title}\n${job.description}`);
+}
+// memoised: the feed, search, company cards and digests all re-scan the same postings on every request
+const visaOfText = memoText(20_000, (t: string): VisaSignal => {
   if (NO_SPONSOR.some((r) => r.test(t))) return 'no_sponsor';
   if (SPONSORS.some((r) => r.test(t))) return 'sponsors';
   return 'unknown';
-}
+});
 
 export interface SalaryView { min: number; max: number; currency: string; estimated: boolean; n: number }
 
@@ -131,7 +135,7 @@ const top = (xs: string[], n: number): string[] => {
 
 export function companyCards(jobs: Job[], scoreById: Map<string, number>): CompanyCard[] {
   const by = new Map<string, Job[]>();
-  for (const j of jobs) by.set(j.company, [...(by.get(j.company) ?? []), j]);
+  for (const j of jobs) { const list = by.get(j.company); if (list) list.push(j); else by.set(j.company, [j]); }
   const cards = [...by.entries()].map(([company, js]): CompanyCard => {
     const mids = js.filter((j) => j.salaryMin && j.salaryMax).map((j) => ((j.salaryMin as number) + (j.salaryMax as number)) / 2).sort((a, b) => a - b);
     return {

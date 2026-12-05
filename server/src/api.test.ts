@@ -6,6 +6,7 @@ import { createApp } from './app.ts';
 import { openDb } from './db.ts';
 import { seedDatabase } from './seed.ts';
 import { processDueIntros } from './services.ts';
+import { verifyRoleCompany } from './hiring.testkit.ts';
 
 process.env.HD_LLM = 'off';
 
@@ -109,6 +110,8 @@ test('full two-sided flow: candidate interview -> matches; company brief -> shor
   assert.ok(['intro_made', 'archived'].includes(pipe.find((p: Json) => p.candidateId === seed.candidateId).stage));
 
   // real candidate: pitch goes to their Humpty; boss gets no contact until they say yes
+  assert.equal((await boss.req('POST', `/api/dumpty/roles/${role.id}/candidates/${real.candidateId}/intro`, {})).status, 403, 'a real person is never contacted under an unverified company name');
+  verifyRoleCompany(db, role.id);
   await boss.req('POST', `/api/dumpty/roles/${role.id}/candidates/${real.candidateId}/intro`, {});
   const mailBefore = (await boss.req('GET', '/api/outbox')).body.emails.filter((m: Json) => m.body.includes('sam@example.com'));
   assert.equal(mailBefore.length, 0, 'no contact info before consent');

@@ -7,6 +7,7 @@ import type { Db } from './db.ts';
 import { nowIso, sessionKey } from './db.ts';
 import { mailEnabled } from './mailer.ts';
 import { HttpError } from './routes/util.ts';
+import { FAILED_TOKEN_AUTH_PER_MINUTE, TOKEN_CALLS_PER_MINUTE, resolveAccessToken, tokenScope } from './tokens.ts';
 import { uid } from './text.ts';
 
 /** Cost of the password hash. N is 2^log2N; r and p are scrypt's block size and parallelism. Stored with each hash, so the cost can be raised later. */
@@ -111,11 +112,44 @@ export function userFromRequest(db: Db, c: Context): User | null {
   return toUser(r);
 }
 
-export type AuthEnv = { Variables: { user: User } };
+/** `viaToken` is true when the caller authenticated with a personal access token instead of the session cookie. */
+export type AuthEnv = { Variables: { user: User; viaToken?: boolean } };
 
+/** The raw token of an `Authorization: Bearer ...` header, or undefined. */
+export const bearerToken = (c: Context): string | undefined => /^Bearer\s+(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+
+/**
+ * What a personal access token never opens, whatever its scope: token management (a leaked token must not mint or hide tokens),
+ * the person's own model keys, password, email and account deletion (DELETE /api/me), and every admin or instance-wide action.
+ */
+export const TOKEN_REFUSED = /^\/api\/(tokens|admin|digest\/|me\/(llm|password|email|export|decisions))|^\/api\/me\/?$/;
+
+/** Resolves a bearer token for a REST route: the user, or the response that refuses the request. */
+function userFromToken(db: Db, c: Context<AuthEnv>, raw: string): User | Response {
+  const found = resolveAccessToken(db, raw); // also refreshes last_used (at most once a minute)
+  if (!found) {
+    if (!rateLimit(`mcp:fail:${clientIp(c)}`, FAILED_TOKEN_AUTH_PER_MINUTE, 60_000)) return c.json({ error: 'too many failed attempts, wait a minute' }, 429);
+    return c.json({ error: 'missing, invalid, expired or revoked access token' }, 401, { 'www-authenticate': 'Bearer realm="humpty-dumpty"' });
+  }
+  if (TOKEN_REFUSED.test(c.req.path)) return c.json({ error: 'an access token cannot be used here: sign in to the web app' }, 403);
+  if (tokenScope(found.record) === 'read' && c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.json({ error: 'this access token is read-only' }, 403);
+  // one budget per token for MCP and REST together (same key as routes/mcp.ts)
+  if (!rateLimit(`mcp:${found.record.id}`, TOKEN_CALLS_PER_MINUTE, 60_000)) return c.json({ error: 'rate limit reached for this token, wait a minute' }, 429, { 'retry-after': '60' });
+  c.set('viaToken', true);
+  return found.user;
+}
+
+/** Session cookie, or (when the request carries one) a personal access token. A bearer header wins over a cookie. */
 export function requireUser(db: Db, role?: Role): MiddlewareHandler<AuthEnv> {
   return async (c, next) => {
-    const u = userFromRequest(db, c);
+    let u: User | null;
+    const raw = bearerToken(c);
+    if (raw && c.get('viaToken')) u = c.get('user'); // a second requireUser on the same request (sub-apps share a path): resolved already
+    else if (raw) {
+      const r = userFromToken(db, c, raw);
+      if (r instanceof Response) return r;
+      u = r;
+    } else u = userFromRequest(db, c);
     if (!u) return c.json({ error: 'not signed in' }, 401);
     if (role && u.role !== role) return c.json({ error: `this needs a ${role} account` }, 403);
     c.set('user', u);
@@ -166,7 +200,8 @@ function originVerdict(c: Context): 'yes' | 'cross' | 'none' {
  */
 export const requireJson: MiddlewareHandler = async (c, next) => {
   if (!UNSAFE.has(c.req.method)) return next();
-  const exempt = COOKIELESS.test(c.req.path);
+  // A bearer request without a cookie carries no ambient credential: a cross-site page cannot set Authorization without a CORS preflight, which this server never answers.
+  const exempt = COOKIELESS.test(c.req.path) || (bearerToken(c) !== undefined && !c.req.header('cookie'));
   const verdict = originVerdict(c);
   if (verdict === 'cross' && !exempt) return c.json({ error: 'cross-site requests are not allowed' }, 403);
   const len = c.req.header('content-length');

@@ -7,7 +7,7 @@ export type RemotePref = 'remote' | 'hybrid' | 'onsite' | 'any';
 export type Openness = 'active' | 'passive' | 'not_looking';
 export type FitLabel = 'Excellent' | 'Strong' | 'Good' | 'Partial';
 /** 'withdrawn' = the candidate said yes, then revoked (set only through the candidate's revoke action) */
-export type PipelineStage = 'saved' | 'intro_requested' | 'intro_made' | 'archived' | 'hired' | 'withdrawn';
+export type PipelineStage = 'saved' | 'intro_requested' | 'intro_made' | 'screen' | 'interview' | 'offer' | 'archived' | 'hired' | 'withdrawn';
 
 export interface User {
   id: string;
@@ -17,6 +17,9 @@ export interface User {
   /** false until the email link is used; always true when the server has no SMTP (local mode) */
   verified?: boolean;
 }
+
+/** One role from the CV. `bullets` are achievement lines the candidate approved word for word (never generated). */
+export interface ExperienceEntry { title: string; company: string; period: string; bullets?: string[] }
 
 export interface CandidateProfile {
   headline: string;
@@ -46,7 +49,9 @@ export interface CandidateProfile {
   /** every area the candidate would work in ("Leeds or Manchester" => ['Leeds','Manchester']); location stays the first/main one */
   locations?: string[];
   /** CV facts: every role found, education lines and leadership evidence. Never guessed, only read from the text. */
-  experience?: Array<{ title: string; company: string; period: string }>;
+  experience?: ExperienceEntry[];
+  /** true = `summary` was written (or approved) by the candidate; otherwise it is generated and is never used as a CV fact */
+  summaryByUser?: boolean;
   education?: string[];
   /** largest team the candidate says they led/managed (people), from the CV or chat */
   leadsPeople?: number;
@@ -152,6 +157,8 @@ export interface Criterion {
   label: string;
   weight: number; // 1..5
   must: boolean;
+  /** Dumpty guessed this must-have (not stated by the manager): it asks to confirm before the brief counts it */
+  inferred?: boolean;
 }
 
 export interface HiringBrief {
@@ -177,6 +184,20 @@ export interface HiringBrief {
   visa: boolean;
   startDate: string;
   pitch: string; // what candidates see (never the brief)
+  /** true while the pitch is Dumpty's own draft: it does not count as answered until the manager confirms or rewrites it */
+  pitchDrafted?: boolean;
+  // ---- briefing-call slots (all optional so older briefs stay valid) ----
+  /** the team they join ("Payments platform, 6 engineers") */
+  team?: string;
+  /** who they report to ("the CTO") */
+  reportsTo?: string;
+  /** why the role is open now (growth, backfill, new product) */
+  whyOpen?: string;
+  /** the interview steps, in order */
+  interviewSteps?: string[];
+  niceToHaves?: string[];
+  /** hard no-gos for this role (shown to the employer, never scored as anti-signals) */
+  dealbreakers?: string[];
   completeness: number;
 }
 
@@ -238,6 +259,10 @@ export interface Role_ {
   listed?: boolean;
   /** optional https scheduling link included in the intro email to both sides */
   schedulingUrl?: string;
+  /** the claimed company (companies.id) this role hires for; null = the company name is free text and unverified */
+  companyId?: string | null;
+  /** true when the role's company is claimed (domain-verified) by this role's owner: required to introduce real candidates */
+  companyVerified?: boolean;
   createdAt: string;
 }
 

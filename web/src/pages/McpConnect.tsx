@@ -14,6 +14,7 @@ export function McpConnectPanel() {
   const [tokens, setTokens] = useState<TokenView[]>([]);
   const [name, setName] = useState('');
   const [days, setDays] = useState(0);
+  const [scope, setScope] = useState<'write' | 'read'>('write');
   const [fresh, setFresh] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,7 @@ export function McpConnectPanel() {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const r = await post<{ token: string }>('/api/tokens', { name: name.trim() || 'My AI tool', ...(days ? { expiresInDays: days } : {}) });
+      const r = await post<{ token: string }>('/api/tokens', { name: name.trim() || 'My AI tool', ...(days ? { expiresInDays: days } : {}), ...(scope === 'read' ? { scope } : {}) });
       setFresh(r.token); setName(''); await load();
     } catch (err) { setError(errText(err)); } finally { setBusy(false); }
   };
@@ -36,11 +37,17 @@ export function McpConnectPanel() {
 
   return (
     <PixelPanel title="Connect an AI tool (MCP)" tone="glass">
-      <p className="small">Let Claude Code, Claude Desktop or Cursor search jobs, edit your profile or run your hiring from a chat. A token acts as you with your account type, only through MCP, and can never contact anyone: introductions still need the other person&apos;s yes. Details in docs/MCP.md.</p>
+      <p className="small">Let Claude Code, Claude Desktop or Cursor search jobs, edit your profile or run your hiring from a chat. A token acts as you with your account type, through MCP or the REST API (Authorization: Bearer), and can never contact anyone: introductions still need the other person&apos;s yes. It cannot manage tokens, your model key, password or account. Details in docs/MCP.md and docs/API.md.</p>
       <form className="stack" onSubmit={(e) => void create(e)}>
         <PixelInput label="Name this token" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Claude Code on my laptop" />
         <label className="small">Expires{' '}
           <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{EXPIRY.map((o) => <option key={o.days} value={o.days}>{o.label}</option>)}</select>
+        </label>
+        <label className="small">Access{' '}
+          <select value={scope} onChange={(e) => setScope(e.target.value === 'read' ? 'read' : 'write')}>
+            <option value="write">Read and write</option>
+            <option value="read">Read only</option>
+          </select>
         </label>
         <div className="row"><PixelButton type="submit" size="sm" loading={busy}>Create token</PixelButton></div>
       </form>
@@ -58,7 +65,7 @@ export function McpConnectPanel() {
         <ul className="stack">
           {tokens.map((t) => (
             <li key={t.id} className="row">
-              <span className="small"><strong>{t.name}</strong> <code>{t.hint}</code> · {expiryLabel(t)} · {lastUsedLabel(t)}</span>
+              <span className="small"><strong>{t.name}</strong> <code>{t.hint}</code> · {t.scope === 'read' ? 'read only' : 'read and write'} · {expiryLabel(t)} · {lastUsedLabel(t)}</span>
               <PixelButton size="sm" variant="ghost" aria-label={`Revoke ${t.name}`} onClick={() => void revoke(t.id)}>Revoke</PixelButton>
             </li>
           ))}

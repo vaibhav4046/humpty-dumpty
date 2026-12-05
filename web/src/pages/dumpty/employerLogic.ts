@@ -14,7 +14,7 @@ export const CONSENT_LABEL: Record<ConsentState, string> = {
 /** The candidate's consent state, read from the pipeline stage. A decline archives the entry with a fixed note. */
 export function consentState(stage: PipelineStage | 'new', note: string): ConsentState | null {
   if (stage === 'intro_requested') return 'requested';
-  if (stage === 'intro_made' || stage === 'hired') return 'accepted';
+  if (stage === 'intro_made' || stage === 'screen' || stage === 'interview' || stage === 'offer' || stage === 'hired') return 'accepted';
   if (stage === 'withdrawn') return 'withdrawn';
   if (stage === 'archived' && /candidate declined intro/i.test(note)) return 'declined';
   return null;
@@ -61,6 +61,9 @@ export function friendlyMoveError(msg: string): string {
   if (/intro stages change only through the consent flow/i.test(msg)) return 'Intro stages move only when the candidate answers. You cannot set them by hand.';
   if (/withdrew/i.test(msg)) return 'This person withdrew their consent. You can only archive them.';
   if (/not in pipeline/i.test(msg)) return 'Save this person to the pipeline first.';
+  if (/without the candidate saying yes/i.test(msg)) return 'Screen, interview, offer and hired come after the candidate says yes to an introduction.';
+  if (/hire someone from/i.test(msg)) return 'Move them back into screen, interview or offer before marking them hired.';
+  if (/verify your company/i.test(msg)) return 'Verify your company first: claim its domain under Bring your roles, then create the role for that company. Demo candidates work without it.';
   return msg;
 }
 
@@ -100,3 +103,18 @@ export function loadCompanies(userId: string, store: Store): SavedCompany[] {
     return raw.filter((c): c is SavedCompany => !!c && typeof (c as SavedCompany).id === 'string' && typeof (c as SavedCompany).domain === 'string').slice(0, 20);
   } catch { return []; }
 }
+
+export const STAGE_NAME: Record<PipelineStage, string> = {
+  saved: 'Saved', intro_requested: 'Intro requested', intro_made: 'Intro made', screen: 'Screen', interview: 'Interview', offer: 'Offer', hired: 'Hired', archived: 'Archived', withdrawn: 'Withdrawn',
+};
+
+/** GET /api/dumpty/roles/:id/funnel */
+export interface FunnelData { reached: Record<string, number>; current: Record<string, number>; conversion: Array<{ from: PipelineStage; to: PipelineStage; pct: number | null }>; medianDaysIntroToHire: number | null; hires: number; total: number }
+
+/** One row per funnel step after the first: how many reached it and what share of the step before. */
+export function funnelSteps(f: FunnelData): Array<{ stage: PipelineStage; label: string; reached: number; pct: number | null }> {
+  return f.conversion.map((c) => ({ stage: c.to, label: STAGE_NAME[c.to], reached: f.reached[c.to] ?? 0, pct: c.pct }));
+}
+
+/** "4.5 days", "1 day", or a dash before the first hire. */
+export const daysText = (d: number | null): string => (d === null ? '—' : `${d} ${d === 1 ? 'day' : 'days'}`);

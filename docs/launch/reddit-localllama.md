@@ -1,5 +1,7 @@
 # r/LocalLLaMA draft
 
+**Read the subreddit rules (self-promotion ratio, AI-built project flair, allowed days) before posting; not checked.**
+
 **Draft for the owner. Not posted.** Read [README.md](README.md) in this folder first. Check the subreddit's current rules on self-promotion, flair and project posts before posting (not checked while writing this). This draft is deliberately about what runs locally and what the numbers do and do not show.
 
 ## Title
@@ -10,7 +12,7 @@ Open-source two-sided hiring app that runs on a local 4B model via Ollama (or no
 
 ## Body
 
-I'm the author. This is an open-source (MIT) hiring app with two chat agents: Humpty interviews a candidate and builds an editable profile, Dumpty helps an employer write a role brief and ranks candidates (blind by default). An intro only goes out after the candidate says yes. One Node process and one SQLite file. Independent project, not affiliated with the closed hosted services in this space.
+I'm the author. This is an open-source (MIT) hiring app with two chat agents: Humpty interviews a candidate and builds an editable profile, Dumpty helps an employer write a role brief and ranks candidates (blind by default). An intro only goes out after the candidate says yes. One Node process and one SQLite file. Independent project inspired by public descriptions of Jack & Jill (closed and hosted), not affiliated.
 
 The local-model angle, with the real numbers and their limits:
 

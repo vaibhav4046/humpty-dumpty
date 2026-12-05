@@ -1,11 +1,12 @@
 import type { CandidateProfile, ChatEvent, ChatMessage, HeardChange, HiringBrief, User } from '../../../shared/types.ts';
 import type { Db } from '../db.ts';
-import { completeJson, llmReady, streamChat } from '../llm.ts';
-import type { LlmMessage } from '../llm.ts';
+import { completeJson, llmReadyFor, streamChat } from '../llm.ts';
+import type { LlmMessage, LlmTarget } from '../llm.ts';
+import { llmFor } from '../userllm.ts';
 import * as repo from '../repo.ts';
 import { hash32, joinList } from '../text.ts';
 import {
-  BRIEF_ORDER, briefCompleteness, briefFilled, briefForPrompt, draftPitch, extractBriefPatch, mergeBrief, nextBriefField,
+  BRIEF_ORDER, briefCompleteness, briefFilled, briefForPrompt, confirmInferred, confirmQuestion, draftPitch, extractBriefPatch, mergeBrief, nextBriefField,
 } from './brief.ts';
 import type { BriefField } from './brief.ts';
 import { applyBriefEdits } from './edits.ts';
@@ -42,11 +43,22 @@ const DUMPTY_QUESTIONS: Record<BriefField, string[]> = {
   level: ['How senior should they be, or how many years of experience?', 'What level are you hiring at: junior, mid, senior, staff or lead?'],
   where: ['Where will they work: remote, hybrid, or a specific city?', 'Location and working style: remote, hybrid or on-site?'],
   comp: ['What is the pay range? Mention equity too, if there is any.', 'What can you offer: salary range and equity?'],
+  team: ['Which team will they join, and who will they report to?', 'Who will this person work with day to day, and who is their manager?'],
+  whyOpen: ['Why is this role open now: growth, a new product, or a backfill?', 'What made you open this role now?'],
+  process: ['What are the interview steps, in order?', 'Walk me through your interview process, step by step.'],
   signals: ['Any signals that tell you someone is great, or red flags to avoid? Reference profiles help too.', 'What does a great hire look like, and what would make you pass?'],
+  extras: ['Any nice-to-haves, or hard dealbreakers I should know about?', 'Anything that would be a bonus, or an absolute no?'],
   pitch: ['Last thing: how would you sell this role to a candidate in two sentences? Say "draft it" and I will write one.', 'How should I pitch this role to candidates? Or say "draft it" and I will propose one.'],
 };
 
 const pick = (arr: string[], seed: string): string => arr[hash32(seed) % arr.length];
+
+/** The next question: a confirmation of guessed must-haves comes before the generic must-haves question, and a drafted pitch is offered for a yes. */
+function askFor(b: HiringBrief, next: BriefField, seed: string): string {
+  if (next === 'skills') { const q = confirmQuestion(b); if (q) return q; }
+  if (next === 'pitch' && b.pitchDrafted && b.pitch) return `Here is a pitch I drafted: "${b.pitch}" Shall I use it, or how would you put it?`;
+  return pick(DUMPTY_QUESTIONS[next], seed);
+}
 
 export interface AgentCtx { db: Db }
 
@@ -63,12 +75,12 @@ async function* chunkText(text: string): AsyncGenerator<string> {
 }
 
 /** Stream an LLM reply, falling back to `fallback` when the model is down or errors before the first token (or when `useLlm` is false: exact statements of what changed must not be paraphrased). */
-async function* reply(messages: LlmMessage[], fallback: string, useLlm = true): AsyncGenerator<string> {
-  if (useLlm && llmReady()) {
+async function* reply(messages: LlmMessage[], fallback: string, useLlm: boolean, target: LlmTarget): AsyncGenerator<string> {
+  if (useLlm && llmReadyFor(target)) {
     let got = false;
     let buf = '';
     try {
-      for await (const t of streamChat(messages, { temperature: 0.7, maxTokens: 160 })) {
+      for await (const t of streamChat(messages, { temperature: 0.7, maxTokens: 160, target })) {
         buf += t;
         if (!got && /^\s*<think>/.test(buf) && !buf.includes('</think>')) continue; // swallow thinking preamble
         got = true;
@@ -213,16 +225,17 @@ export async function* humptyTurn(ctx: AgentCtx, user: User, text: string): Asyn
   const fallback = humptyFallback({ heard, notFound: applied.notFound, wrong: ops.wrong, corrected, next, wasComplete, missed, seed, variant: Math.floor(hist.length / 2) }, text);
   // exact statements of what changed (and honest "did not catch" replies) are never paraphrased by a model
   const deterministic = corrected || missed || wasComplete;
-  const extraction = llmReady() && !corrected
+  const llm = llmFor(db, user.id);
+  const extraction = llmReadyFor(llm) && !corrected
     ? completeJson<Record<string, unknown>>([
         { role: 'system', content: 'Extract career facts from the user message as JSON. Keys (omit unknown): currentTitle, currentCompany, yearsExperience (number), skills (array of strings), industries, location, remotePref (remote|hybrid|onsite|any), salaryMin, salaryMax (numbers per year), currency (3 letters), goals (array), dealbreakers (array), openness (active|passive|not_looking). Only facts the user actually stated. Things the user does NOT want are dealbreakers, never goals. Never invent a salaryMax.' },
         { role: 'user', content: text },
-      ], { timeoutMs: 20000, maxTokens: 300 })
+      ], { timeoutMs: 20000, maxTokens: 300, target: llm })
     : Promise.resolve(null);
 
   const system = `${HUMPTY_SYSTEM}\nWhat you know so far: ${profileForPrompt(profile)}\n${next ? `The next thing to learn is: ${HUMPTY_QUESTIONS[next][0]} (ask it in your own words).` : 'You know everything you need. Tell them you are matching them now and thank them.'}`;
   let full = '';
-  for await (const t of reply(toLlm(system, hist, text), fallback, !deterministic)) {
+  for await (const t of reply(toLlm(system, hist, text), fallback, !deterministic, llm)) {
     full += t;
     yield { type: 'delta', text: t };
   }
@@ -281,7 +294,7 @@ export function acknowledgeBriefChange(db: Db, user: User, roleId: string): Chat
   const skipped = repo.getSkipped<BriefField>(db, `dumpty_skip:${roleId}`);
   const pct = Math.round(briefCompleteness(role.brief, skipped) * 100);
   const next = nextBriefField(role.brief, skipped);
-  const tail = next ? `Still open: ${pick(DUMPTY_QUESTIONS[next], `${roleId}${pct}`)}` : "It is ready. I am searching Humpty's network now, so check your shortlist.";
+  const tail = next ? `Still open: ${askFor(role.brief, next, `${roleId}${pct}`)}` : "It is ready. I am searching Humpty's network now, so check your shortlist.";
   db.kvSet(`dumpty_last:${user.id}:${roleId}`, next ?? '');
   return repo.addMessage(db, user.id, 'dumpty', roleId, 'agent', `Thanks, I have saved that. The brief is ${pct}% complete. ${tail}`);
 }
@@ -299,6 +312,7 @@ export async function* dumptyTurn(ctx: AgentCtx, user: User, roleId: string, tex
   repo.addMessage(db, user.id, 'dumpty', scope, 'user', text);
 
   let brief: HiringBrief = applyBriefEdits(role.brief, text);
+  if (last === 'skills') brief = confirmInferred(brief, text) ?? brief; // the answer to "I took X as must-haves, right?"
   const patch = extractBriefPatch(text, last, brief);
   if (last === 'pitch' && /\b(draft|write it|you write|suggest|propose|sure|go ahead|yes)\b/i.test(text) && !patch.pitch) {
     patch.pitch = draftPitch(mergeBrief(brief, patch, skipped), role.company);
@@ -315,18 +329,19 @@ export async function* dumptyTurn(ctx: AgentCtx, user: User, roleId: string, tex
   const next = nextBriefField(brief, skipped);
   const seed = `${roleId}${hist.length}`;
   const fallback = next
-    ? `${dumptyAck(patch, seed)} ${pick(DUMPTY_QUESTIONS[next], seed)}`
+    ? `${dumptyAck(patch, seed)} ${askFor(brief, next, seed)}`
     : `${dumptyAck(patch, seed)} The brief is ready. I am searching Humpty's network now, so check your shortlist.`;
-  const extraction = llmReady()
+  const llm = llmFor(db, user.id);
+  const extraction = llmReadyFor(llm)
     ? completeJson<Record<string, unknown>>([
         { role: 'system', content: 'Extract hiring-brief facts as JSON from the hiring manager message. Keys (omit unknown): roleTitle, roleSummary, seniority (junior|mid|senior|staff|lead), skills (array), mustHaves (array of short hard requirements about skills or experience only), niceToHaves (array), signals (positive background hints such as has built a team, startup experience), antiSignals (negative hints such as only big-company experience). Hints about background or culture belong in signals or antiSignals, never in mustHaves or niceToHaves, location, remote (remote|hybrid|onsite|any), salaryMin, salaryMax (numbers per year), currency (3 letters), equity. Only facts actually stated.' },
         { role: 'user', content: text },
-      ], { timeoutMs: 25000, maxTokens: 500 })
+      ], { timeoutMs: 25000, maxTokens: 500, target: llm })
     : Promise.resolve(null);
 
-  const system = `${DUMPTY_SYSTEM}\nBrief so far: ${briefForPrompt(brief)}\n${next ? `Next thing to learn: ${DUMPTY_QUESTIONS[next][0]} (ask it in your own words).` : 'The brief is complete. Say you are searching the network now.'}`;
+  const system = `${DUMPTY_SYSTEM}\nBrief so far: ${briefForPrompt(brief)}\n${next ? `Next thing to learn: ${askFor(brief, next, seed)} (ask it in your own words).` : 'The brief is complete. Say you are searching the network now.'}`;
   let full = '';
-  for await (const t of reply(toLlm(system, hist, text), fallback)) {
+  for await (const t of reply(toLlm(system, hist, text), fallback, true, llm)) {
     full += t;
     yield { type: 'delta', text: t };
   }

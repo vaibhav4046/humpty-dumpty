@@ -63,14 +63,15 @@ export function exportUser(db: Db, user: User): Record<string, unknown> {
 export function eraseUser(db: Db, userId: string): void {
   db.tx(() => {
     for (const r of db.all<{ id: string }>('SELECT id FROM roles WHERE owner_id = ?', userId)) {
-      for (const t of ['brief_versions', 'pipeline', 'feedback', 'intros', 'cand_seen']) db.run(`DELETE FROM ${t} WHERE role_id = ?`, r.id);
+      for (const t of ['brief_versions', 'pipeline', 'pipeline_events', 'feedback', 'intros', 'cand_seen']) db.run(`DELETE FROM ${t} WHERE role_id = ?`, r.id);
       db.run('DELETE FROM jobs WHERE id = ?', repo.roleJobId(r.id));
       db.run('DELETE FROM kv WHERE k LIKE ?', `%${r.id}%`);
       db.run('DELETE FROM roles WHERE id = ?', r.id);
     }
-    for (const t of ['pipeline', 'feedback', 'intros', 'cand_seen']) db.run(`DELETE FROM ${t} WHERE candidate_id = ?`, userId);
+    for (const t of ['pipeline', 'pipeline_events', 'feedback', 'intros', 'cand_seen']) db.run(`DELETE FROM ${t} WHERE candidate_id = ?`, userId);
     for (const t of ['candidates', 'tracker', 'job_votes', 'job_seen', 'messages', 'outbox', 'sessions', 'auth_tokens']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId);
     for (const t of ['signals', 'user_settings']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, userId);
+    db.run('DELETE FROM webhook_deliveries WHERE owner_id = ?', userId);
     db.run('DELETE FROM webhooks WHERE owner_id = ?', userId);
     db.run('DELETE FROM kv WHERE k LIKE ?', `%${userId}%`);
     db.run('DELETE FROM users WHERE id = ?', userId);

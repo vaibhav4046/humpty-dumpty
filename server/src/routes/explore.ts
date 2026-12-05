@@ -4,7 +4,7 @@ import { assertVerified, requireUser } from '../auth.ts';
 import type { AuthEnv } from '../auth.ts';
 import type { Db } from '../db.ts';
 import { nowIso } from '../db.ts';
-import { embed } from '../embed.ts';
+import { embed, embedCached } from '../embed.ts';
 import { pendingIntros } from '../consent.ts';
 import { applyVisaFilter, companyCards, toFeedItem, visaSignal } from '../feed.ts';
 import type { FeedItem } from '../feed.ts';
@@ -64,7 +64,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
   r.get('/feed', async (c) => {
     const u = c.get('user');
     const { profile, votes, corpus, ctx, learned, exploration } = await context(u.id, u);
-    const ranked = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: exploration ? 0 : 35, limit: exploration ? corpus.length : 80 });
+    const ranked = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: exploration ? 0 : 35, limit: exploration ? corpus.length : 80 });
     const matches = exploration ? ranked.filter((m) => m.score >= 35).slice(0, 80) : ranked;
     const live = withChanges(db, u.id, profile, matches.filter((m: JobMatch) => votes.get(m.job.id) !== -1));
     rememberShown(db, u.id, live);
@@ -88,7 +88,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const f = parsed.data;
     const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
     const currency = f.currency ?? profile.currency;
-    const all = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 0, limit: corpus.length });
+    const all = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 0, limit: corpus.length });
     const matched = all.filter((m) => passesFilters(m.job, f, currency));
     const hiddenReasons = { visa: 0, dealbreaker: 0, seniority: 0, unrelated: 0, passed: 0, closed: repo.closedJobs(db).filter((j) => passesFilters(j, f, currency)).length };
     const visible: JobMatch[] = [];
@@ -122,7 +122,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     if (!job) throw new HttpError(404, 'job not found');
     const { profile, votes, everything: corpus, ctx, learned } = await context(u.id, u);
     // Score against the whole corpus (TF-IDF is relative), so the number matches the list the user clicked from.
-    const found = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
+    const found = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
     if (!found) throw new HttpError(404, 'job not found');
     const m = withChanges(db, u.id, profile, [found])[0];
     const item: FeedItem = toFeedItem(m, ctx);
@@ -153,7 +153,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
   r.get('/companies', async (c) => {
     const u = c.get('user');
     const { profile, votes, corpus } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, min: 0, limit: 500 });
+    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, min: 0, limit: 500 });
     const cards = companyCards(corpus, new Map(matches.map((m) => [m.job.id, m.score])));
     return c.json({ companies: cards.slice(0, 60), ready: profile.completeness >= 0.4 });
   });
@@ -161,7 +161,7 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
   r.get('/home', async (c) => {
     const u = c.get('user');
     const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), votes, learned, min: 35, limit: 80 });
+    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 35, limit: 80 });
     const visible = matches.filter((m) => votes.get(m.job.id) !== -1);
     const items = applyVisaFilter(withChanges(db, u.id, profile, visible).map((m) => toFeedItem(m, ctx)), profile).items;
     const pending = pendingIntros(db, u.id);

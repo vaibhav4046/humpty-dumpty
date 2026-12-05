@@ -4,7 +4,7 @@ import { emptyProfile } from './brain/profile.ts';
 import { config } from './config.ts';
 import type { Db } from './db.ts';
 import { nowIso } from './db.ts';
-import { embed } from './embed.ts';
+import { embed, embedCached } from './embed.ts';
 import { PROTOCOL, cardIdFor, getIdentity, instanceIdOf, signDoc, verifyDoc } from './federation.crypto.ts';
 import { makeNet, peerOrigin } from './federation.net.ts';
 import type { FedNet, NetOpts } from './federation.net.ts';
@@ -254,7 +254,7 @@ export async function matchFederatedCards(db: Db, role: RoleRecord, brief: Hirin
   const rows = db.all<{ id: string; remote_id: string; data: string; peer_id: string; name: string; base_url: string }>('SELECT c.id, c.remote_id, c.data, c.peer_id, p.name, p.base_url FROM fed_cards c JOIN fed_peers p ON p.id = c.peer_id ORDER BY c.id');
   const cards = new Map(rows.map((r) => [r.id, { row: r, card: JSON.parse(r.data) as FeedCard }]));
   const recs = [...cards].map(([id, { card }]) => ({ id, name: 'Remote candidate', source: 'network' as const, profile: cardProfile(card), stage: 'new' as const }));
-  const ranked = await matchCandidates(brief, recs, { embed: (t) => embed(db, t), blind: true, min: 38, limit: 40 });
+  const ranked = await matchCandidates(brief, recs, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), blind: true, min: 38, limit: 40 });
   const intros = new Map(db.all<{ card_ref: string; status: string }>("SELECT card_ref, status FROM fed_intros WHERE direction = 'out' AND role_ref = ?", role.id).map((i) => [i.card_ref, i.status]));
   const out = ranked.map((m, i): FedMatch => {
     const { row, card } = cards.get(m.candidateId)!;
