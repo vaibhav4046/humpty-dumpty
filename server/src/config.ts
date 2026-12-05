@@ -73,6 +73,11 @@ export const config = {
   scanBatch: Number(env('HD_SCAN_BATCH', '60')),
   /** Hard cap on jobs read from one board (reported as truncated, never silent). */
   boardMaxJobs: Number(env('HD_BOARD_MAX_JOBS', '1000')),
+  /**
+   * Search, feeds and benchmarks use only the newest N open roles (and N closed ones for the "why not" count); 0 = no cap.
+   * The importer has no total limit, and ranking ~17k roles ran a 512 MB host out of memory. Raise it on bigger hosts.
+   */
+  searchMaxJobs: Math.max(0, Math.floor(Number(env('HD_SEARCH_MAX_JOBS', '8000')) || 0)),
   /** 'auto' = demo data only on localhost or outside production. */
   demoData: env('HD_DEMO_DATA', 'auto') as 'auto' | 'on' | 'off',
   /** hours between automatic database backups; 0 disables */

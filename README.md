@@ -220,6 +220,7 @@ Every setting is an environment variable. Defaults below are read from `server/s
 | `HD_BOARDS_URL` | empty | optional URL of a shared board list (JSON), re-read every 6 hours |
 | `HD_SCAN_FIRST_BATCH` / `HD_SCAN_BATCH` | `40` / `60` | boards scanned right after boot / per cycle |
 | `HD_BOARD_MAX_JOBS` | `1000` | cap on jobs read from one board (reported as truncated) |
+| `HD_SEARCH_MAX_JOBS` | `8000` | search and feeds use only the newest N open roles, so memory stays bounded; raise it on bigger hosts, 0 = no cap |
 | `HD_CONTACT_URL` | the project's repository URL | put in the User-Agent of outbound job requests so providers can reach you; set your own |
 | `HD_DIGEST_HOURS` | `24` | hours between email digests; 0 disables |
 | `HD_AUTOPILOT_HOURS` | `1` | hours between autopilot runs (opt-in users only); 0 disables |

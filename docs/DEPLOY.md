@@ -229,6 +229,7 @@ Read from `server/src/config.ts` on 2026-12-04. Everything is read once at start
 | `HD_SCAN_FIRST_BATCH` | `40` | boards scanned right after boot |
 | `HD_SCAN_BATCH` | `60` | boards scanned per cycle |
 | `HD_BOARD_MAX_JOBS` | `1000` | cap per board (reported as truncated) |
+| `HD_SEARCH_MAX_JOBS` | `8000` | search, feeds and pay benchmarks use only the newest N open roles; keeps a 512 MB host from running out of memory. 0 = no cap |
 | `HD_CONTACT_URL` | the project's repository URL | sent in the `User-Agent` of outbound job requests; set your own |
 | `HD_DIGEST_HOURS` | `24` | hours between digests; 0 disables |
 | `HD_AUTOPILOT_HOURS` | `1` | hours between autopilot runs (opt-in users only); 0 disables; fractions allowed |

@@ -2,7 +2,7 @@ import type {
   CandidateProfile, ChatMessage, HiringBrief, Job, OutboxEmail, PipelineEntry, PipelineStage, PublicCompany, PublicJob, Role_, User,
 } from '../../shared/types.ts';
 import type { CandidateRecord } from './matching.ts';
-import { demoMode } from './config.ts';
+import { config, demoMode } from './config.ts';
 import type { Db } from './db.ts';
 import { nowIso, parse } from './db.ts';
 import { ATS_LABEL, dedupeKey, sourceLabel, sourceRank } from './ingest/sources.ts';
@@ -81,8 +81,11 @@ const jobCache = new WeakMap<Db, Map<string, Job[]>>();
 /** Changes whenever any job row is written (and when demo mode flips). */
 export const jobsVersion = (db: Db): string => `${demoMode()}:${db.get<{ v: number }>('SELECT v FROM jobs_version')?.v ?? 0}`;
 
-function cachedJobs(db: Db, status: 'open' | 'closed', sql: string): Job[] {
-  const key = `${status}:${jobsVersion(db)}`;
+function cachedJobs(db: Db, status: 'open' | 'closed', max: number): Job[] {
+  const seed = demoMode() ? '' : " AND source <> 'seed'";
+  const cap = max > 0 ? ` LIMIT ${Math.floor(max)}` : '';
+  const sql = `SELECT * FROM jobs WHERE status = '${status}' AND dup_of IS NULL${seed} ORDER BY created_at DESC${cap}`;
+  const key = `${status}:${max}:${jobsVersion(db)}`;
   let byKey = jobCache.get(db);
   if (!byKey) jobCache.set(db, (byKey = new Map()));
   let jobs = byKey.get(key);
@@ -94,10 +97,12 @@ function cachedJobs(db: Db, status: 'open' | 'closed', sql: string): Job[] {
   return [...jobs];
 }
 
-/** Jobs candidates may see: open, one canonical row per role, and no fictional seed jobs unless demo mode is on. */
-export function allJobs(db: Db): Job[] {
-  const seed = demoMode() ? '' : " AND source <> 'seed'";
-  return cachedJobs(db, 'open', `SELECT * FROM jobs WHERE status = 'open' AND dup_of IS NULL${seed} ORDER BY created_at DESC`);
+/**
+ * Jobs candidates may see: open, one canonical row per role, no fictional seed jobs unless demo mode is on, and only the newest
+ * `max` of them (HD_SEARCH_MAX_JOBS, newest first seen) so memory stays bounded however much the importer finds.
+ */
+export function allJobs(db: Db, max = config.searchMaxJobs): Job[] {
+  return cachedJobs(db, 'open', max);
 }
 
 /** Any job by id, including closed ones (a candidate may be tracking it). Seed jobs are invisible when demo mode is off. */
@@ -318,9 +323,8 @@ export function setRoleSchedulingUrl(db: Db, roleId: string, url: string): void 
 }
 
 /** Closed postings that are still on record (hidden from feeds), for the "why not" counts. */
-export function closedJobs(db: Db): Job[] {
-  const seed = demoMode() ? '' : " AND source <> 'seed'";
-  return cachedJobs(db, 'closed', `SELECT * FROM jobs WHERE status = 'closed' AND dup_of IS NULL${seed}`);
+export function closedJobs(db: Db, max = config.searchMaxJobs): Job[] {
+  return cachedJobs(db, 'closed', max);
 }
 
 export function candidatesByIds(db: Db, ids: string[]): CandidateRecord[] {

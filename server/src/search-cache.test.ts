@@ -31,6 +31,16 @@ test('search cache: the job list follows every write to the jobs table, whoever 
   assert.notEqual(repo.allJobs(db).length, a.length, 'callers get their own array');
 });
 
+test('search cap: only the newest N open (and closed) roles are read, so memory stays bounded', () => {
+  const db = openDb(':memory:');
+  for (let i = 0; i < 5; i++) repo.upsertJob(db, job(`n${i}`, 'Go Engineer', ['Go']), `2026-12-0${i + 1}T00:00:00.000Z`);
+  assert.deepEqual(repo.allJobs(db, 2).map((j) => j.id), ['n4', 'n3'], 'newest first seen');
+  assert.equal(repo.allJobs(db, 0).length, 5, '0 = no cap');
+  db.run("UPDATE jobs SET status = 'closed' WHERE id IN ('n0', 'n1', 'n2')");
+  assert.equal(repo.closedJobs(db, 2).length, 2);
+  assert.deepEqual(repo.allJobs(db, 2).map((j) => j.id), ['n4', 'n3']);
+});
+
 test('search cache: a vote or a profile change re-ranks at once', async () => {
   const db = openDb(':memory:');
   seedDatabase(db);
