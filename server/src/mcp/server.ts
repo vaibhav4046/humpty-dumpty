@@ -10,11 +10,11 @@ export const MCP_SERVER_VERSION = '0.1.0';
  * One MCP server for one signed-in person. Only the tools of that person's role are registered, so a candidate token does not
  * even see the employer tools (the routes behind them refuse a candidate too: two independent checks).
  */
-export function buildMcpServer(role: Role, call: Call, readOnly = false): McpServer {
+export function buildMcpServer(role: Role, call: Call, readOnly = false, admin = false): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION }, { instructions: INSTRUCTIONS });
 
   // a read-only token does not even see tools that change something (routes/mcp.ts also blocks their writes)
-  for (const t of toolsFor(role).filter((x) => !readOnly || x.annotations.readOnlyHint === true)) {
+  for (const t of toolsFor(role, admin).filter((x) => !readOnly || x.annotations.readOnlyHint === true)) {
     server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.input, annotations: t.annotations }, async (args) => {
       try {
         return toResult(await t.run(args as Record<string, unknown>, call));

@@ -20,6 +20,7 @@ import { accountRoutes, eraseUser, sendAlreadyRegistered, sendVerification } fro
 import { candidateRoutes } from './routes/candidate.ts';
 import { candidateToolRoutes } from './routes/candidate-tools.ts';
 import { dumptyRoutes } from './routes/dumpty.ts';
+import { adminOpsRoutes } from './routes/admin-ops.ts';
 import { adminQueueRoutes } from './routes/admin-queue.ts';
 import { exploreRoutes } from './routes/explore.ts';
 import { federationRoutes } from './routes/federation.ts';
@@ -192,6 +193,7 @@ export function createApp(db: Db): Hono<AuthEnv> {
   app.route('/api', supplyRoutes(db));
   app.route('/api', settingsRoutes(db));
   app.route('/api', adminQueueRoutes(db)); // admin review queue for refused domain claims
+  app.route('/api', adminOpsRoutes(db)); // server admin: overview, scan, backup, close or remove a job
   app.route('/api', auditRoutes(db)); // GET /api/me/decisions, export, chain check
   app.route('/api', modelRoutes(db)); // /api/me/llm: a person's own model key (cookie session only), see docs/BYO-MODEL.md
   app.route('/', federationRoutes(db)); // /.well-known/humpty-federation.json, /api/federation/*, /api/admin/federation/*

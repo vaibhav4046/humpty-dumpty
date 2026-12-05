@@ -143,6 +143,7 @@ test('tokens: shown once, stored hashed, session-only, scoped to the owner, expi
 
 test('mcp: a candidate token sees and can call only candidate tools; a company token only company tools', async () => {
   const w = await world();
+  await w.signup('candidate', 'owner@example.com', 'Ola Owner'); // the first account is the server admin and sees admin tools too (admin-mcp.test.ts)
   const cand = await w.connect((await w.mint(await w.signup('candidate', 'c@example.com', 'Cy Cand'))).token);
   const boss = await w.connect((await w.mint(await w.signup('company', 'b@example.com', 'Bo Boss'))).token);
 

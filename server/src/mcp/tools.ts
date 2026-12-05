@@ -13,7 +13,7 @@ export type Call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: s
 /** What a tool returns: a one-line summary and the structured data (both are sent; see `toResult`). */
 interface Out { summary: string; data: Record<string, unknown> }
 type Shape = Record<string, z.ZodType>;
-export interface ToolDef { name: string; title: string; description: string; role: Role; input: Shape; annotations: ToolAnnotations; run: (args: Record<string, unknown>, call: Call) => Promise<Out> }
+export interface ToolDef { name: string; title: string; description: string; role: Role; /** Only the server admin sees it (the route behind it checks too). */ admin?: boolean; input: Shape; annotations: ToolAnnotations; run: (args: Record<string, unknown>, call: Call) => Promise<Out> }
 
 /** A refusal or failure the person should read as is (the route's own message, e.g. a consent rule). */
 export class ToolError extends Error {}
@@ -420,14 +420,117 @@ const runRoleDigest = tool({
   },
 });
 
+// ---------------------------------------------------------------- server admin (the routes refuse anyone but the admin; the tools are only listed for them)
+
+const DESTRUCTIVE: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+const ACT: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
+const adminTools = (['candidate', 'company'] as const).flatMap((role) => [
+  tool({
+    name: 'admin_overview', title: 'Server overview', role, admin: true, annotations: READ,
+    description: 'Server admin only. Row counts per table, users by role, jobs by status and source, boards by status, database size, memory, uptime, whether a scan is running, and backup status.',
+    input: {},
+    run: async (_a, call) => {
+      const o = await api<Record<string, unknown>>(call, 'GET', '/api/admin/ops/overview');
+      return { summary: 'Server overview.', data: o };
+    },
+  }),
+  tool({
+    name: 'admin_list_jobs', title: 'List stored jobs', role, admin: true, annotations: READ,
+    description: 'Server admin only. Stored jobs by status, newest first, optionally filtered by a word in the title, company or description. Use it to find a bad listing, then admin_close_job or admin_remove_job.',
+    input: { status: z.enum(['open', 'closed']).optional(), q: z.string().max(100).optional(), limit: z.number().int().min(1).max(100).optional() },
+    run: async (a, call) => {
+      const qs = new URLSearchParams();
+      if (a.status) qs.set('status', a.status);
+      if (a.q) qs.set('q', a.q);
+      if (a.limit) qs.set('limit', String(a.limit));
+      const r = await api<{ jobs: unknown[] }>(call, 'GET', `/api/admin/ops/jobs?${qs}`);
+      return { summary: `${r.jobs.length} job(s).`, data: r };
+    },
+  }),
+  tool({
+    name: 'admin_close_job', title: 'Close a job', role, admin: true, annotations: DESTRUCTIVE,
+    description: 'Server admin only. Marks one job closed so it leaves feeds (trackers can still read it). A later scan may reopen it if the employer still lists it.',
+    input: { jobId: id('Job id from admin_list_jobs'), userHasConfirmed: confirmed('close this job') },
+    run: async (a, call) => {
+      need(a.userHasConfirmed, 'closing a job');
+      await api(call, 'POST', `/api/admin/ops/jobs/${enc(a.jobId)}/close`, {});
+      return { summary: 'Job closed.', data: { ok: true, jobId: a.jobId } };
+    },
+  }),
+  tool({
+    name: 'admin_remove_job', title: 'Delete a job', role, admin: true, annotations: DESTRUCTIVE,
+    description: 'Server admin only. Permanently deletes one job row. This cannot be undone (a scan may add it again if the source still lists it).',
+    input: { jobId: id('Job id from admin_list_jobs'), userHasConfirmed: confirmed('permanently delete this job') },
+    run: async (a, call) => {
+      need(a.userHasConfirmed, 'deleting a job');
+      await api(call, 'DELETE', `/api/admin/ops/jobs/${enc(a.jobId)}`);
+      return { summary: 'Job deleted.', data: { ok: true, jobId: a.jobId } };
+    },
+  }),
+  tool({
+    name: 'admin_backup_now', title: 'Back up the database now', role, admin: true, annotations: ACT,
+    description: 'Server admin only. Writes a consistent snapshot of the database into the backups folder (keeps the newest 7). Returns the file name.',
+    input: {},
+    run: async (_a, call) => {
+      const r = await api<{ file: string }>(call, 'POST', '/api/admin/ops/backup', {});
+      return { summary: `Backup written: ${r.file}.`, data: r };
+    },
+  }),
+  tool({
+    name: 'admin_run_scan', title: 'Start a job scan now', role, admin: true, annotations: ACT,
+    description: 'Server admin only. Starts one scan of the live job sources in the background and returns at once. Refuses if one is already running; admin_overview shows scanRunning.',
+    input: { userHasConfirmed: confirmed('start a scan') },
+    run: async (a, call) => {
+      need(a.userHasConfirmed, 'starting a scan');
+      const r = await api<{ started: boolean }>(call, 'POST', '/api/admin/ops/scan', {});
+      return { summary: 'Scan started.', data: r };
+    },
+  }),
+  tool({
+    name: 'admin_get_settings', title: 'Get instance settings', role, admin: true, annotations: READ,
+    description: 'Server admin only. Instance settings (sign-ups, demo mode, scan cadence, enabled sources) plus read-only facts: model, mail, boards.',
+    input: {},
+    run: async (_a, call) => ({ summary: 'Instance settings.', data: await api<Record<string, unknown>>(call, 'GET', '/api/admin/settings') }),
+  }),
+  tool({
+    name: 'admin_update_settings', title: 'Change instance settings', role, admin: true, annotations: WRITE,
+    description: 'Server admin only. Changes instance settings. Send only the fields to change; the server validates them and refuses unknown ones. Call admin_get_settings first to see the field names.',
+    input: { changes: z.record(z.string(), z.unknown()).describe('Fields to change, e.g. {"registrationOpen": false}'), userHasConfirmed: confirmed('change these settings') },
+    run: async (a, call) => {
+      need(a.userHasConfirmed, 'changing instance settings');
+      return { summary: 'Settings updated.', data: await api<Record<string, unknown>>(call, 'PATCH', '/api/admin/settings', a.changes) };
+    },
+  }),
+  tool({
+    name: 'admin_list_domain_reviews', title: 'List company-claim reviews', role, admin: true, annotations: READ,
+    description: 'Server admin only. Company domain claims the automatic name check refused and that wait for a person (default pending).',
+    input: { status: z.enum(['pending', 'approved', 'rejected']).optional() },
+    run: async (a, call) => {
+      const r = await api<{ reviews: unknown[] }>(call, 'GET', `/api/admin/domain-reviews${a.status ? `?status=${a.status}` : ''}`);
+      return { summary: `${r.reviews.length} review(s).`, data: r };
+    },
+  }),
+  tool({
+    name: 'admin_decide_domain_review', title: 'Approve or reject a company-claim review', role, admin: true, annotations: WRITE,
+    description: 'Server admin only. Approves or rejects one claim review; the person who asked gets an email. Approval still requires them to prove the domain.',
+    input: { reviewId: id('Review id from admin_list_domain_reviews'), approve: z.boolean(), note: z.string().max(300).optional(), userHasConfirmed: confirmed('record this decision') },
+    run: async (a, call) => {
+      need(a.userHasConfirmed, 'deciding a review');
+      const r = await api<Record<string, unknown>>(call, 'POST', `/api/admin/domain-reviews/${enc(a.reviewId)}/${a.approve ? 'approve' : 'reject'}`, { note: a.note });
+      return { summary: a.approve ? 'Approved.' : 'Rejected.', data: r };
+    },
+  }),
+]);
+
 // ---------------------------------------------------------------- registry and resources
 
 const TOOLS: ToolDef[] = [
   searchJobs, getJob, explainMatch, getProfile, updateProfile, listTracker, addToTracker, removeFromTracker, checkPostingOpen, fitAdvice, tailorCv, runDigest, listIntros, answerIntro,
   listRoles, createRole, getBrief, updateBrief, shortlist, requestIntro, employerHome, pipelineBoard, triageCandidate, moveStage, roleQuestions, answerRoleQuestion, runRoleDigest,
-  ...settingsTools,
+  ...settingsTools, ...adminTools,
 ];
-export const toolsFor = (role: Role): ToolDef[] => TOOLS.filter((t) => t.role === role);
+export const toolsFor = (role: Role, admin = false): ToolDef[] => TOOLS.filter((t) => t.role === role && (admin || !t.admin));
 
 export interface ResourceDef { name: string; uri: string; title: string; description: string; role: Role; read: (call: Call) => Promise<unknown> }
 

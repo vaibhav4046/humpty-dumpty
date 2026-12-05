@@ -110,6 +110,23 @@ Resources: `humpty://profile`, `humpty://matches`.
 
 Resource: `dumpty://roles`.
 
+### Server admin (only the admin account)
+
+If the token belongs to the server admin (the account whose email is `HD_ADMIN_EMAIL`, or the first account when that is unset), ten more tools are listed. Nobody else sees them, and the routes behind them refuse everyone else too. There is **no raw SQL tool and no table name is ever taken from a caller**: each tool runs one fixed query with bound values, so a leaked admin token can run these actions but cannot read password hashes, CVs or messages.
+
+| Tool | What it does |
+|---|---|
+| `admin_overview` | Row counts, users by role, jobs by status and source, boards by status, database size, memory, uptime, scan and backup status |
+| `admin_list_jobs` | Stored jobs by status, newest first, optional text filter |
+| `admin_close_job` | Mark one job closed (asks the person first) |
+| `admin_remove_job` | Delete one job row for good (asks the person first) |
+| `admin_backup_now` | Write a database snapshot into the backups folder |
+| `admin_run_scan` | Start one live-source scan in the background (asks the person first) |
+| `admin_get_settings` / `admin_update_settings` | Read or change instance settings (the route validates every field) |
+| `admin_list_domain_reviews` / `admin_decide_domain_review` | See and decide company-claim reviews |
+
+A read-only token only gets the four read tools (`admin_overview`, `admin_list_jobs`, `admin_get_settings`, `admin_list_domain_reviews`).
+
 ### Prompts
 
 Clients that support MCP prompts (Claude Code shows them as slash commands) get one ready workflow per account type:

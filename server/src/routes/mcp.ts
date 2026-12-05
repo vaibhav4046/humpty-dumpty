@@ -5,6 +5,7 @@ import type { AuthEnv } from '../auth.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db.ts';
 import { sessionKey } from '../db.ts';
+import { isAdmin } from '../settings.ts';
 import { buildMcpServer } from '../mcp/server.ts';
 import type { Call } from '../mcp/tools.ts';
 import { FAILED_TOKEN_AUTH_PER_MINUTE, TOKEN_CALLS_PER_MINUTE, resolveAccessToken, tokenScope } from '../tokens.ts';
@@ -14,7 +15,7 @@ import { tokenRoutes } from './tokens.ts';
 /** Calls one token may make per minute (one budget with bearer REST calls, see auth.requireUser). */
 export const MCP_CALLS_PER_MINUTE = TOKEN_CALLS_PER_MINUTE;
 /** The only API paths a tool may reach. Tools live in mcp/tools.ts; this is the belt to their braces. */
-const REACHABLE = /^\/api\/((humpty|dumpty)\/|settings$)/;
+const REACHABLE = /^\/api\/((humpty|dumpty)\/|settings$|admin\/(ops\/|settings$|domain-reviews))/;
 /** A read-only token's tools may still POST here: these routes only read and draft (liveness, fit, tailor). */
 const READ_ONLY_POSTS = /^\/api\/humpty\/tools\//;
 
@@ -65,7 +66,7 @@ export function mcpRoutes(db: Db, app: Hono<AuthEnv>): Hono<AuthEnv> {
 
     const readOnly = tokenScope(found.record) === 'read';
     const gate = loopback(db, app, found.user.id, readOnly);
-    const server = buildMcpServer(found.user.role, gate.call, readOnly);
+    const server = buildMcpServer(found.user.role, gate.call, readOnly, isAdmin(db, found.user));
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);
