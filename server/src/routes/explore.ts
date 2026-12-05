@@ -45,6 +45,24 @@ function mixIn<T>(items: T[], extras: T[]): T[] {
 const idSet = (db: Db, table: 'tracker' | 'job_seen', userId: string): Set<string> =>
   new Set(db.all<{ job_id: string }>(`SELECT job_id FROM ${table} WHERE user_id = ?`, userId).map((r) => r.job_id));
 
+// One person's full ranking, reused while nothing it depends on changes: paging, sorting, filtering and moving between the
+// feed, home and a job page then cost no re-ranking. The key holds every input (profile, votes, learned weights, the job table's
+// version and the freshness setting); the TTL covers the rest (the day's date cutoff, job embeddings filled in the background).
+const RANK_TTL_MS = 60_000;
+const RANK_USERS_MAX = 500;
+const rankCache = new Map<string, { key: string; at: number; ranked: Promise<JobMatch[]> }>();
+
+function cachedRanking(slot: string, key: string, rank: () => Promise<JobMatch[]>): Promise<JobMatch[]> {
+  const hit = rankCache.get(slot);
+  if (hit && hit.key === key && Date.now() - hit.at < RANK_TTL_MS) return hit.ranked;
+  const ranked = rank();
+  ranked.catch(() => rankCache.delete(slot)); // never keep a failure
+  rankCache.delete(slot);
+  if (rankCache.size >= RANK_USERS_MAX) rankCache.delete(rankCache.keys().next().value as string);
+  rankCache.set(slot, { key, at: Date.now(), ranked });
+  return ranked;
+}
+
 /** Explore: feed, job detail, companies and home digest. Mounted under /api/humpty. */
 export function exploreRoutes(db: Db): Hono<AuthEnv> {
   const r = new Hono<AuthEnv>();
@@ -58,14 +76,22 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const settings = getUserSettings(db, userId);
     const corpus = freshJobs(everything, settings.feed.hideOlderThanDays, tracked);
     const ctx = { corpus: everything, tracked, seen: idSet(db, 'job_seen', userId), needsSponsorship: profile.needsSponsorship };
-    return { profile, votes, corpus, everything, ctx, learned: learnedAdjust(db, userId), exploration: settings.feed.exploration };
+    const learned = learnedAdjust(db, userId);
+    /** Every open role this person may see (or, with 'all', ignoring their freshness setting), best first, nothing dropped. */
+    const ranking = (which: 'fresh' | 'all' = 'fresh'): Promise<JobMatch[]> => {
+      const jobs = which === 'all' ? everything : corpus;
+      const key = JSON.stringify([repo.jobsVersion(db), settings.feed.hideOlderThanDays, profile, [...votes], learned, [...tracked].sort()]);
+      return cachedRanking(`${userId}:${which}`, key, () =>
+        matchJobs(profile, jobs, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 0, limit: jobs.length }));
+    };
+    return { profile, votes, corpus, everything, ctx, learned, ranking, exploration: settings.feed.exploration };
   }
 
   r.get('/feed', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus, ctx, learned, exploration } = await context(u.id, u);
-    const ranked = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: exploration ? 0 : 35, limit: exploration ? corpus.length : 80 });
-    const matches = exploration ? ranked.filter((m) => m.score >= 35).slice(0, 80) : ranked;
+    const { profile, votes, ctx, ranking, exploration } = await context(u.id, u);
+    const ranked = await ranking();
+    const matches = ranked.filter((m) => m.score >= 35).slice(0, 80);
     const live = withChanges(db, u.id, profile, matches.filter((m: JobMatch) => votes.get(m.job.id) !== -1));
     rememberShown(db, u.id, live);
     const all = applyVisaFilter(live.map((m) => toFeedItem(m, ctx)), profile);
@@ -86,9 +112,9 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const parsed = searchQuery.safeParse(c.req.query());
     if (!parsed.success) throw new HttpError(400, parsed.error.issues.map((i) => `${i.path.join('.') || 'query'}: ${i.message}`).join('; '));
     const f = parsed.data;
-    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
+    const { profile, votes, ctx, ranking } = await context(u.id, u);
     const currency = f.currency ?? profile.currency;
-    const all = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 0, limit: corpus.length });
+    const all = await ranking();
     const matched = all.filter((m) => passesFilters(m.job, f, currency));
     const hiddenReasons = { visa: 0, dealbreaker: 0, seniority: 0, unrelated: 0, passed: 0, closed: repo.closedJobs(db).filter((j) => passesFilters(j, f, currency)).length };
     const visible: JobMatch[] = [];
@@ -120,9 +146,9 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
     const u = c.get('user');
     const job = repo.getJob(db, c.req.param('id'));
     if (!job) throw new HttpError(404, 'job not found');
-    const { profile, votes, everything: corpus, ctx, learned } = await context(u.id, u);
+    const { profile, everything: corpus, ctx, ranking } = await context(u.id, u);
     // Score against the whole corpus (TF-IDF is relative), so the number matches the list the user clicked from.
-    const found = (await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 0, limit: corpus.length })).find((x) => x.job.id === job.id);
+    const found = (await ranking('all')).find((x) => x.job.id === job.id);
     if (!found) throw new HttpError(404, 'job not found');
     const m = withChanges(db, u.id, profile, [found])[0];
     const item: FeedItem = toFeedItem(m, ctx);
@@ -152,16 +178,16 @@ export function exploreRoutes(db: Db): Hono<AuthEnv> {
 
   r.get('/companies', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, min: 0, limit: 500 });
+    const { profile, corpus, ranking } = await context(u.id, u);
+    const matches = (await ranking()).slice(0, 500);
     const cards = companyCards(corpus, new Map(matches.map((m) => [m.job.id, m.score])));
     return c.json({ companies: cards.slice(0, 60), ready: profile.completeness >= 0.4 });
   });
 
   r.get('/home', async (c) => {
     const u = c.get('user');
-    const { profile, votes, corpus, ctx, learned } = await context(u.id, u);
-    const matches = await matchJobs(profile, corpus, { embed: (t) => embed(db, t), embedDoc: (t) => embedCached(db, t), votes, learned, min: 35, limit: 80 });
+    const { profile, votes, corpus, ctx, ranking } = await context(u.id, u);
+    const matches = (await ranking()).filter((m) => m.score >= 35).slice(0, 80);
     const visible = matches.filter((m) => votes.get(m.job.id) !== -1);
     const items = applyVisaFilter(withChanges(db, u.id, profile, visible).map((m) => toFeedItem(m, ctx)), profile).items;
     const pending = pendingIntros(db, u.id);

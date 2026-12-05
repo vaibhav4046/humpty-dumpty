@@ -135,7 +135,13 @@ CREATE TABLE IF NOT EXISTS signals (
 );
 CREATE INDEX IF NOT EXISTS idx_signals_user ON signals (user_id);
 CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT PRIMARY KEY, json TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+CREATE TABLE IF NOT EXISTS instance_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- bumped by every write to jobs, whoever makes it, so repo.ts can keep the parsed job list in memory between writes
+CREATE TABLE IF NOT EXISTS jobs_version (id INTEGER PRIMARY KEY CHECK (id = 1), v INTEGER NOT NULL);
+INSERT OR IGNORE INTO jobs_version (id, v) VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS jobs_v_ins AFTER INSERT ON jobs BEGIN UPDATE jobs_version SET v = v + 1; END;
+CREATE TRIGGER IF NOT EXISTS jobs_v_upd AFTER UPDATE ON jobs BEGIN UPDATE jobs_version SET v = v + 1; END;
+CREATE TRIGGER IF NOT EXISTS jobs_v_del AFTER DELETE ON jobs BEGIN UPDATE jobs_version SET v = v + 1; END;`);
     // Phase 5: opt-in to being listed on other instances, plus the federation / review / audit tables (see phase5.schema.ts)
     add('candidates', 'federation_share', 'INTEGER NOT NULL DEFAULT 0');
     this.raw.exec(PHASE5_SCHEMA);

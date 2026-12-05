@@ -35,18 +35,28 @@ export const areasOf = (w: Pick<Want, 'location' | 'locations'>): string[] =>
 
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const areaRes = new Map<string, RegExp>();
+const areaRe = (a: string): RegExp => {
+  let re = areaRes.get(a);
+  if (!re) {
+    if (areaRes.size >= 500) areaRes.clear();
+    areaRes.set(a, (re = new RegExp(`(?:^|[^a-z])${esc(a)}(?:$|[^a-z])`, 'i')));
+  }
+  return re;
+};
+
 export function areaFit(areas: string[], offerLocation: string): AreaFit {
   if (!areas.length || !offerLocation) return 'unknown';
-  return areas.some((a) => new RegExp(`(?:^|[^a-z])${esc(a)}(?:$|[^a-z])`, 'i').test(offerLocation)) ? 'in' : 'out';
+  return areas.some((a) => areaRe(a).test(offerLocation)) ? 'in' : 'out';
 }
 
 export interface PlaceFit { score: number; mode: ModeFit; area: AreaFit; accepted: Mode[] | 'any' }
 
-/** 0..1 combined score plus the two separate verdicts the UI words differently. */
-export function placeFit(want: Want, offer: { location: string; remote: RemotePref }): PlaceFit {
+/** 0..1 combined score plus the two separate verdicts the UI words differently. Pass areasOf(want) when scoring many offers. */
+export function placeFit(want: Want, offer: { location: string; remote: RemotePref }, areas = areasOf(want)): PlaceFit {
   const accepted = acceptedModes(want);
   const mode = modeFit(accepted, offer.remote);
-  const area = areaFit(areasOf(want), offer.location);
+  const area = areaFit(areas, offer.location);
   const sameCity = area === 'in';
   let score: number;
   if (offer.remote === 'remote') {
