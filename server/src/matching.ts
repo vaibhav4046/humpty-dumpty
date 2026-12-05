@@ -5,11 +5,10 @@ import type {
 import { SENIORITY_ORDER } from '../../shared/types.ts';
 import { learnedPoints } from './learn.ts';
 import type { LearnedAdjust } from './learn.ts';
-import { acceptedText, areasOf, modeWord, placeFit } from './placement.ts';
+import { acceptedText, modeWord, placeFit } from './placement.ts';
 import type { Want } from './placement.ts';
 import { TITLE_LEVEL_RE, extractSkills } from './skills.ts';
 import { TfIdf, clamp01, cosineDense, cosineSparse, hash32, joinList, termCounts, tokenize } from './text.ts';
-import type { Counts } from './text.ts';
 
 export type Embedder = (text: string) => Promise<number[] | null>;
 
@@ -57,20 +56,6 @@ function jobText(j: Job): string {
   return [j.title, j.company, j.description, j.skills.join(' ')].join('. ');
 }
 
-// Per-job text, term counts and lower-cased text, kept on the job object itself. Only frozen jobs (the shared, cached list from
-// repo.allJobs) are remembered, so a job someone edits in place is never served stale.
-interface JobInfo { text: string; counts: Counts; lower: string }
-const jobInfos = new WeakMap<Job, JobInfo>();
-function jobInfo(j: Job): JobInfo {
-  let info = jobInfos.get(j);
-  if (!info) {
-    const text = jobText(j);
-    info = { text, counts: termCounts(text), lower: text.toLowerCase() };
-    if (Object.isFrozen(j)) jobInfos.set(j, info);
-  }
-  return info;
-}
-
 function scaleSem(c: number, dense: boolean): number {
   return dense ? clamp01((c - 0.15) / 0.55) : clamp01(c / 0.45);
 }
@@ -95,9 +80,8 @@ function titleOverlap(a: string, b: string): number {
 }
 
 /** The person's own dealbreaker that this posting states (not negated, e.g. "no on-call" in a posting is fine). Their text only. */
-export function dealbreakerHit(dealbreakers: string[], text: string, alreadyLower = false): string | null {
-  if (!dealbreakers.length) return null;
-  const lower = alreadyLower ? text : text.toLowerCase();
+export function dealbreakerHit(dealbreakers: string[], text: string): string | null {
+  const lower = text.toLowerCase();
   for (const d of dealbreakers) {
     const kw = d.toLowerCase().replace(/^(no|not|never|without)\s+/, '');
     for (const part of kw.split(/\s*(?:,|;|\bor\b|\band\b)\s*/).map((s) => s.replace(/^(no|not|never|without)\s+/, '').trim())) {
@@ -127,9 +111,8 @@ export interface JobMatchOptions {
 
 export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: JobMatchOptions = {}): Promise<JobMatch[]> {
   // each job's text and term counts once (cached across requests), not three tokenizations per job per request
-  const infos = jobs.map(jobInfo);
-  const jobTexts = infos.map((x) => x.text);
-  const jobCounts = infos.map((x) => x.counts);
+  const jobTexts = jobs.map(jobText);
+  const jobCounts = jobTexts.map(termCounts);
   const tf = new TfIdf(jobCounts);
   const embedDoc = opts.embedDoc ?? opts.embed;
   const pText = profileText(profile);
@@ -138,7 +121,6 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
   const mySkills = new Set(profile.skills.map((s) => s.toLowerCase()));
   const goalTokens = new Set(tokenize([...profile.goals, ...profile.industries].join(' ')));
   const want: Want = { location: profile.location, remote: profile.remotePref, modes: profile.remoteModes, locations: profile.locations };
-  const areas = areasOf(want);
   const myTitle = profile.currentTitle || profile.headline;
   const out: JobMatch[] = [];
 
@@ -160,7 +142,7 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
 
     const gap = levelGap(job.seniority, profile.seniority);
     const seniority = seniorityScore(profile.seniority, job.seniority);
-    const place = placeFit(want, { location: job.location, remote: job.remote }, areas);
+    const place = placeFit(want, { location: job.location, remote: job.remote });
     const location = place.score;
     const salary = salaryScore(
       { min: profile.salaryMin, max: profile.salaryMax, currency: profile.currency },
@@ -175,7 +157,7 @@ export async function matchJobs(profile: CandidateProfile, jobs: Job[], opts: Jo
     let score = 100 * (0.34 * skills + 0.18 * semantic + 0.18 * seniority + 0.1 * location + 0.1 * salary + 0.1 * goals);
     if (gap === -1) score -= 4;
 
-    const hitDealbreaker = dealbreakerHit(profile.dealbreakers, infos[i].lower, true);
+    const hitDealbreaker = dealbreakerHit(profile.dealbreakers, jt);
     if (opts.learned && opts.learned.weight > 0) score += learnedPoints(opts.learned, job.skills);
     const vote = opts.votes?.get(job.id);
     if (vote) score += vote * 5;

@@ -73,31 +73,10 @@ export function rowToJob(r: JobRow): Job {
   };
 }
 
-// Reading and parsing every job row was most of a search request (thousands of rows on a live instance). The parsed lists are
-// kept per database until the jobs table changes: triggers bump jobs_version on any insert, update or delete (db.ts).
-// Jobs are frozen because they are shared between requests; callers get a fresh array.
-const jobCache = new WeakMap<Db, Map<string, Job[]>>();
-
-/** Changes whenever any job row is written (and when demo mode flips). */
-export const jobsVersion = (db: Db): string => `${demoMode()}:${db.get<{ v: number }>('SELECT v FROM jobs_version')?.v ?? 0}`;
-
-function cachedJobs(db: Db, status: 'open' | 'closed', sql: string): Job[] {
-  const key = `${status}:${jobsVersion(db)}`;
-  let byKey = jobCache.get(db);
-  if (!byKey) jobCache.set(db, (byKey = new Map()));
-  let jobs = byKey.get(key);
-  if (!jobs) {
-    jobs = db.all<JobRow>(sql).map((r) => Object.freeze(rowToJob(r)));
-    for (const k of byKey.keys()) if (k.startsWith(`${status}:`)) byKey.delete(k); // keep only the current version
-    byKey.set(key, jobs);
-  }
-  return [...jobs];
-}
-
 /** Jobs candidates may see: open, one canonical row per role, and no fictional seed jobs unless demo mode is on. */
 export function allJobs(db: Db): Job[] {
   const seed = demoMode() ? '' : " AND source <> 'seed'";
-  return cachedJobs(db, 'open', `SELECT * FROM jobs WHERE status = 'open' AND dup_of IS NULL${seed} ORDER BY created_at DESC`);
+  return db.all<JobRow>(`SELECT * FROM jobs WHERE status = 'open' AND dup_of IS NULL${seed} ORDER BY created_at DESC`).map(rowToJob);
 }
 
 /** Any job by id, including closed ones (a candidate may be tracking it). Seed jobs are invisible when demo mode is off. */
@@ -320,7 +299,7 @@ export function setRoleSchedulingUrl(db: Db, roleId: string, url: string): void 
 /** Closed postings that are still on record (hidden from feeds), for the "why not" counts. */
 export function closedJobs(db: Db): Job[] {
   const seed = demoMode() ? '' : " AND source <> 'seed'";
-  return cachedJobs(db, 'closed', `SELECT * FROM jobs WHERE status = 'closed' AND dup_of IS NULL${seed}`);
+  return db.all<JobRow>(`SELECT * FROM jobs WHERE status = 'closed' AND dup_of IS NULL${seed}`).map(rowToJob);
 }
 
 export function candidatesByIds(db: Db, ids: string[]): CandidateRecord[] {
