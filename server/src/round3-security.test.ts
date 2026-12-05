@@ -39,7 +39,7 @@ test('security: a model base URL must be https unless private model servers are 
   const s = await signup();
   const r = await s.app.request('/api/me/llm', {
     method: 'PUT', headers: { 'content-type': 'application/json', cookie: s.cookie, 'sec-fetch-site': 'same-origin' },
-    body: JSON.stringify({ provider: 'openai', baseUrl: 'http://api.example.com/v1', model: 'm', apiKey: 'sk-test-12345678' }),
+    body: JSON.stringify({ provider: 'openai', baseUrl: 'http://api.example.com/v1', model: 'm', apiKey: 'x'.repeat(12) }),
   });
   assert.equal(r.status, 400);
   assert.match(((await r.json()) as { error: string }).error, /https/);
